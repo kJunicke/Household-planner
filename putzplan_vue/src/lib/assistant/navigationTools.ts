@@ -10,10 +10,7 @@ import type { AssistantTool, ToolOutcome } from './tools'
 const PAGES: Record<string, { label: string; page: (id?: string) => AppPage | null }> = {
   putzen: { label: 'Putzen', page: () => ({ area: 'wall' }) },
   verlauf: { label: 'Verlauf', page: () => ({ area: 'history' }) },
-  kasse_statistik: {
-    label: 'Kasse · Statistik',
-    page: () => ({ area: 'kasse', tab: 'statistik' }),
-  },
+  verlauf_punkte: { label: 'Verlauf · Punkte', page: () => ({ area: 'points' }) },
   kasse_ausgleich: {
     label: 'Kasse · Ausgleich',
     page: () => ({ area: 'kasse', tab: 'ausgleich' }),
@@ -52,7 +49,7 @@ export const navigationTools = (goToPage: (page: AppPage) => void): AssistantToo
           type: 'string',
           enum: Object.keys(PAGES),
           description:
-            'putzen = Pinnwand mit den Aufgaben; einstellungen = Haushalt, Mitglieder, Profil, ' +
+            'putzen = Pinnwand mit den Aufgaben; verlauf_punkte = Punkte je Mitglied nach Zeitraum; einstellungen = Haushalt, Mitglieder, Profil, ' +
             'Wochenziel, Gastlinks, Richtwerte; kasse_ausgleich = Punkte-Bilanz, Ausgleich, ' +
             'Umrechnung; toepfe und topf = Ausgaben, Rückzahlungen und Salden in Euro.',
         },

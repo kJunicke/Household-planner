@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import type { Task } from '@/types/Task'
-import { ref, computed } from 'vue'
+import type { SubtaskEdit, Task } from '@/types/Task'
+import { ref, computed, onMounted } from 'vue'
 import { TASK_TITLE_MAX_LENGTH } from '@/lib/limits'
+import { moveSubtask, type SubtaskOrderChange } from '@/lib/subtaskOrder'
 import PointPicker from './PointPicker.vue'
 
 interface Props {
   parentTask: Task
   existingSubtasks: Task[]
+  /** Diese Unteraufgabe steht beim Öffnen schon zum Bearbeiten offen (Kranz oben am Zettelchen). */
+  initialEditId?: string | null
 }
 
 interface Emits {
@@ -21,6 +24,9 @@ interface Emits {
   ): void
   (e: 'updateSubtaskPointsMode', subtaskId: string, mode: 'checklist' | 'deduct' | 'bonus'): void
   (e: 'deleteSubtask', subtaskId: string): void
+  (e: 'updateSubtask', subtaskId: string, updates: SubtaskEdit): void
+  /** Neue `order_index` der Unteraufgaben, deren Platz sich ändert (→ `moveSubtask`). */
+  (e: 'reorderSubtasks', changes: SubtaskOrderChange[]): void
 }
 
 const props = defineProps<Props>()
@@ -120,6 +126,48 @@ const handlePointsModeChange = (subtaskId: string, mode: 'checklist' | 'deduct' 
   emit('updateSubtaskPointsMode', subtaskId, mode)
 }
 
+// Bearbeiten: immer nur eine Unteraufgabe zugleich, aufgeklappt in ihrer Zeile.
+const editingId = ref<string | null>(null)
+const editTitle = ref('')
+const editEffort = ref<number | null>(null)
+/** Unbewertet geöffnet: dann darf man auch nur umbenennen, ohne zu bewerten. */
+const editWasUnrated = ref(false)
+
+const startEdit = (subtask: Task) => {
+  editingId.value = subtask.task_id
+  editTitle.value = subtask.title
+  editEffort.value = subtask.effort
+  editWasUnrated.value = subtask.effort === null
+}
+
+const canSaveEdit = computed(
+  () => editTitle.value.trim().length > 0 && (editEffort.value !== null || editWasUnrated.value),
+)
+
+const saveEdit = () => {
+  if (!editingId.value || !canSaveEdit.value) return
+  const title = editTitle.value.trim()
+  emit(
+    'updateSubtask',
+    editingId.value,
+    editEffort.value === null ? { title } : { title, effort: editEffort.value },
+  )
+  editingId.value = null
+}
+
+const initial = props.existingSubtasks.find((s) => s.task_id === props.initialEditId)
+if (initial) startEdit(initial)
+// Vom Kranz geöffnet: das Formular steht unter „Neue Unteraufgabe“, also hinscrollen.
+onMounted(() => {
+  if (initial) document.querySelector('.subtask-edit-form')?.scrollIntoView({ block: 'center' })
+})
+
+// Die Liste kommt nach `order_index` sortiert (`taskStore.getSubtasks`).
+const move = (subtaskId: string, step: -1 | 1) => {
+  const changes = moveSubtask(props.existingSubtasks, subtaskId, step)
+  if (changes.length > 0) emit('reorderSubtasks', changes)
+}
+
 const handleDeleteSubtask = (subtaskId: string) => {
   if (!confirm('Unteraufgabe wirklich löschen?')) return
   emit('deleteSubtask', subtaskId)
@@ -131,7 +179,7 @@ const handleDeleteSubtask = (subtaskId: string) => {
     <div class="modal-backdrop" @click="handleClose">
       <div class="modal-content" @click.stop>
         <div class="modal-header">
-          <h3 class="modal-title">{{ parentTask.title }} - Unteraufgabe hinzufügen</h3>
+          <h3 class="modal-title">{{ parentTask.title }} – Unteraufgaben</h3>
           <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
         </div>
 
@@ -221,37 +269,81 @@ const handleDeleteSubtask = (subtaskId: string) => {
             <h4 class="section-title">Bestehende Unteraufgaben ({{ existingSubtasks.length }})</h4>
             <div class="subtasks-list">
               <div
-                v-for="subtask in existingSubtasks"
+                v-for="(subtask, index) in existingSubtasks"
                 :key="subtask.task_id"
-                class="subtask-preview"
-                :class="{ completed: subtask.completed }"
+                class="subtask-item"
               >
-                <span class="subtask-title">{{ subtask.title }}</span>
-                <span class="subtask-effort">{{ subtask.effort ?? 'unbewertet' }}</span>
+                <div class="subtask-preview" :class="{ completed: subtask.completed }">
+                  <div class="order-btns">
+                    <button
+                      class="order-btn"
+                      :disabled="index === 0"
+                      aria-label="Nach oben"
+                      @click="move(subtask.task_id, -1)"
+                    >
+                      <i class="bi bi-chevron-up"></i>
+                    </button>
+                    <button
+                      class="order-btn"
+                      :disabled="index === existingSubtasks.length - 1"
+                      aria-label="Nach unten"
+                      @click="move(subtask.task_id, 1)"
+                    >
+                      <i class="bi bi-chevron-down"></i>
+                    </button>
+                  </div>
+                  <button class="subtask-edit-trigger" @click="startEdit(subtask)">
+                    <span class="subtask-title">{{ subtask.title }}</span>
+                    <span class="subtask-effort">{{ subtask.effort ?? 'unbewertet' }}</span>
+                    <i class="bi bi-pencil subtask-edit-icon"></i>
+                  </button>
 
-                <!-- Points Mode Selector für existierende Subtasks (nur wenn nicht Daily).
+                  <!-- Points Mode Selector für existierende Subtasks (nur wenn nicht Daily).
                      Dieselben Modi wie beim Anlegen: unter Projekten kein deduct —
                      die DB weist das seit 20261102120000 ab (trg_guard_task_type). -->
-                <div v-if="!isDailyTask" class="subtask-mode-selector">
+                  <div v-if="!isDailyTask" class="subtask-mode-selector">
+                    <button
+                      v-for="mode in availableModes"
+                      :key="mode"
+                      class="mode-btn"
+                      :class="{ active: subtask.subtask_points_mode === mode }"
+                      @click="handlePointsModeChange(subtask.task_id, mode)"
+                      :title="modeDescriptions[mode].title"
+                    >
+                      {{ modeDescriptions[mode].title.substring(0, 1) }}
+                    </button>
+                  </div>
+
                   <button
-                    v-for="mode in availableModes"
-                    :key="mode"
-                    class="mode-btn"
-                    :class="{ active: subtask.subtask_points_mode === mode }"
-                    @click="handlePointsModeChange(subtask.task_id, mode)"
-                    :title="modeDescriptions[mode].title"
+                    class="delete-subtask-btn"
+                    @click="handleDeleteSubtask(subtask.task_id)"
+                    title="Unteraufgabe löschen"
                   >
-                    {{ modeDescriptions[mode].title.substring(0, 1) }}
+                    <i class="bi bi-trash"></i>
                   </button>
                 </div>
-
-                <button
-                  class="delete-subtask-btn"
-                  @click="handleDeleteSubtask(subtask.task_id)"
-                  title="Unteraufgabe löschen"
-                >
-                  <i class="bi bi-trash"></i>
-                </button>
+                <div v-if="editingId === subtask.task_id" class="subtask-edit-form">
+                  <input
+                    type="text"
+                    class="form-control"
+                    v-model="editTitle"
+                    :maxlength="TASK_TITLE_MAX_LENGTH"
+                    aria-label="Name der Unteraufgabe"
+                  />
+                  <PointPicker v-model="editEffort" kind="standard" />
+                  <div class="subtask-edit-actions">
+                    <button class="btn btn-sm btn-secondary" @click="editingId = null">
+                      Abbrechen
+                    </button>
+                    <button
+                      class="btn btn-sm btn-primary"
+                      :disabled="!canSaveEdit"
+                      @click="saveEdit"
+                    >
+                      Speichern
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -446,6 +538,79 @@ const handleDeleteSubtask = (subtaskId: string) => {
   background: var(--color-background-elevated);
   padding: 0.25rem 0.625rem;
   border-radius: var(--radius-sm);
+}
+
+/* Bearbeiten und Reihenfolge. Pfeile, Name und Punkte stehen in der ersten
+   Zeile; Punktmodus und Löschen brechen darunter um — am Telefon verdeckten
+   sie sonst den Namen. */
+.subtask-preview {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.subtask-preview .subtask-edit-trigger {
+  /* Platz neben den Pfeilen (2,75rem + Abstand), damit der Name bei ihnen bleibt. */
+  flex: 1 1 calc(100% - 3.5rem);
+}
+
+.order-btns {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.order-btn {
+  /* Zwei Pfeile übereinander zusammen so hoch wie ein Knopf daneben; breit,
+     damit der Daumen sie trotzdem trifft. */
+  width: 2.75rem;
+  height: calc(var(--touch-target-min) / 2 + 2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  padding: 0;
+}
+
+.order-btn:disabled {
+  opacity: 0.25;
+}
+
+.subtask-edit-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  min-height: var(--touch-target-min);
+}
+
+.subtask-edit-icon {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.subtask-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  margin-top: -1px;
+  border: 1px solid var(--color-border);
+  border-top: none;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: var(--color-background-elevated);
+}
+
+.subtask-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 /* Add Subtask Form */

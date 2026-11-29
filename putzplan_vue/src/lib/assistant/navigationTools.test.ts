@@ -29,6 +29,7 @@ describe('go_to_page', () => {
     [{ page: 'topf', id: 'p1' }, { area: 'pot', potId: 'p1' }, 'Kasse · Topf'],
     [{ page: 'einkauf', id: 'l1' }, { area: 'shopping', listId: 'l1' }, 'Listen · Einkauf'],
     [{ page: 'packlisten' }, { area: 'packing' }, 'Listen · Packlisten'],
+    [{ page: 'verlauf_punkte' }, { area: 'points' }, 'Verlauf · Punkte'],
     [{ page: 'einstellungen' }, { area: 'settings' }, 'Einstellungen'],
   ])('%o brings the app to the page and tells the user where', async (input, page, label) => {
     const { tools, visited } = registry()
@@ -45,7 +46,7 @@ describe('go_to_page', () => {
     expect(pages).toEqual([
       'putzen',
       'verlauf',
-      'kasse_statistik',
+      'verlauf_punkte',
       'kasse_ausgleich',
       'toepfe',
       'topf',

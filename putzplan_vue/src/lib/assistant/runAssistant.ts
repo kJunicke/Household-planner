@@ -69,6 +69,25 @@ export interface RunResult {
   messages: Message[]
   /** Was die Werkzeuge getan haben, in Reihenfolge. */
   actions: { summary: string; isError: boolean }[]
+  /**
+   * Die Antwort stieß an `max_tokens`. `draft` ist, was außer dem Text schon
+   * dastand (angefangene Werkzeugaufrufe, Denken) — nur zum Ausklappen in der
+   * Anzeige, nie im Verlauf (ohne ihr tool_result lehnte die API ab). Leer,
+   * wenn nur Text abgeschnitten wurde; der steht dann schon im Chat.
+   */
+  cutOff?: { draft: string }
+}
+
+/** Was eine abgeschnittene Antwort außer Text enthielt, lesbar für Menschen. */
+function draftOf(content: ContentBlock[]): string {
+  return content
+    .map((b) => {
+      if (b.type === 'tool_use') return `${b.name} ${JSON.stringify(b.input, null, 2)}`
+      if (b.type === 'thinking') return b.thinking
+      return ''
+    })
+    .filter((part) => part.trim())
+    .join('\n\n')
 }
 
 /**
@@ -100,13 +119,15 @@ export async function runAssistant(history: Message[], options: RunOptions): Pro
       // sein tool_result lehnt die API jede weitere Frage ab; also nur den Text
       // behalten, und ein Satz, falls kein Text da ist.
       const texts = reply.content.filter((b): b is TextBlock => b.type === 'text')
+      const hasText = texts.some((b) => b.text.trim())
       messages.push({
         role: 'assistant',
-        content: texts.some((b) => b.text.trim())
+        content: hasText
           ? texts
           : [{ type: 'text', text: 'Ich habe hier abgebrochen — die Antwort wurde zu lang.' }],
       })
-      return { messages, actions }
+      if (reply.stop_reason !== 'max_tokens') return { messages, actions }
+      return { messages, actions, cutOff: { draft: hasText ? '' : draftOf(reply.content) } }
     }
     messages.push({ role: 'assistant', content: reply.content })
 

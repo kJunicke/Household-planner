@@ -1,3 +1,4 @@
+import type { SubtaskOrderChange } from '@/lib/subtaskOrder'
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { Task, TaskCompletion, EnrichedCompletion } from '@/types/Task'
@@ -1214,6 +1215,14 @@ export const useTaskStore = defineStore('tasks', () => {
     return true
   }
 
+  // Reihenfolge der Unteraufgaben: nur die Zeilen, deren Platz sich ändert (`moveSubtask`).
+  const reorderSubtasks = async (changes: SubtaskOrderChange[]) => {
+    const results = await Promise.all(
+      changes.map((c) => updateTask(c.task_id, { order_index: c.order_index }, { quiet: true })),
+    )
+    return results.every(Boolean)
+  }
+
   // DELETE - Task löschen (SOFT DELETE)
   // Setzt deleted_at statt echtem DELETE → Completions bleiben erhalten
   const deleteTask = async (taskId: string, { quiet = false }: WriteOptions = {}) => {
@@ -1970,6 +1979,7 @@ export const useTaskStore = defineStore('tasks', () => {
     createTask,
     createQuickTask,
     updateTask,
+    reorderSubtasks,
     deleteTask,
     restoreTask,
     restoreTaskState,

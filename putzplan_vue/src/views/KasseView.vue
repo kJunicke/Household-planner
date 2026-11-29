@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import StatsView from './StatsView.vue'
 import SettlementView from './SettlementView.vue'
 import PotsView from './PotsView.vue'
 
-type KasseTab = 'statistik' | 'ausgleich' | 'toepfe'
+type KasseTab = 'ausgleich' | 'toepfe'
 
 // Untertab und offener Topf stehen in der Adresse (?tab=toepfe&topf=…), damit
 // der Ausgleich zum Haushaltstopf springen kann und Zurück dorthin zurückführt.
@@ -14,12 +13,13 @@ const router = useRouter()
 
 const activeTab = computed<KasseTab>(() => {
   const tab = route.query.tab
-  return tab === 'ausgleich' || tab === 'toepfe' ? tab : 'statistik'
+  // Die Statistik ist als Reiter „Punkte“ in den Verlauf gezogen; ein altes ?tab=statistik landet beim Ausgleich.
+  return tab === 'toepfe' ? tab : 'ausgleich'
 })
 
 const selectTab = (tab: KasseTab) => {
   if (tab === activeTab.value && !route.query.topf) return
-  void router.replace({ name: 'kasse', query: tab === 'statistik' ? {} : { tab } })
+  void router.replace({ name: 'kasse', query: tab === 'ausgleich' ? {} : { tab } })
 }
 </script>
 
@@ -27,12 +27,6 @@ const selectTab = (tab: KasseTab) => {
   <div class="kasse-wrapper">
     <!-- Sub-Tab-Leiste -->
     <div class="subtab-bar">
-      <button
-        :class="['subtab-chip', activeTab === 'statistik' && 'active']"
-        @click="selectTab('statistik')"
-      >
-        <i class="bi bi-pie-chart me-1"></i> Statistik
-      </button>
       <button
         :class="['subtab-chip', activeTab === 'ausgleich' && 'active']"
         @click="selectTab('ausgleich')"
@@ -48,8 +42,7 @@ const selectTab = (tab: KasseTab) => {
     </div>
 
     <!-- Sub-Views -->
-    <StatsView v-if="activeTab === 'statistik'" />
-    <SettlementView v-else-if="activeTab === 'ausgleich'" />
+    <SettlementView v-if="activeTab === 'ausgleich'" />
     <PotsView v-else />
   </div>
 </template>

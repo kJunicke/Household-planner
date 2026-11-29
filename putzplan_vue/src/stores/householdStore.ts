@@ -58,6 +58,8 @@ interface CompletionWithEffort {
   tasks: {
     effort: number | null
     household_id?: string
+    /** Für die Daily Quests (`questDoneToday`); optimistische Einträge kennen ihn nicht. */
+    title?: string
   } | null
 }
 
@@ -431,7 +433,7 @@ export const useHouseholdStore = defineStore('household', () => {
                 task_id,
                 completed_at,
                 effort_override,
-                tasks!inner (effort, household_id)
+                tasks!inner (effort, household_id, title)
             `,
       )
       .eq('tasks.household_id', currentHousehold.value.household_id)

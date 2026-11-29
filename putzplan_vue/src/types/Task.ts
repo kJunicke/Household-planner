@@ -87,3 +87,12 @@ export interface EnrichedCompletion extends TaskCompletion {
     display_name: string
   }
 }
+
+/**
+ * Bearbeiten einer Unteraufgabe im Unteraufgaben-Fenster. Ohne `effort` bleibt
+ * eine unbewertete Unteraufgabe unbewertet (nur umbenannt).
+ */
+export interface SubtaskEdit {
+  title: string
+  effort?: number
+}

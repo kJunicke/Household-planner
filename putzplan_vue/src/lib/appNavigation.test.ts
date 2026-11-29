@@ -19,14 +19,11 @@ describe('going to a page of the app', () => {
   it.each<[AppPage, unknown]>([
     [{ area: 'wall' }, { name: 'home' }],
     [{ area: 'history' }, { name: 'history' }],
+    [{ area: 'points' }, { name: 'history', query: { tab: 'punkte' } }],
     [{ area: 'notes' }, { name: 'notes' }],
     [
-      { area: 'kasse', tab: 'statistik' },
-      { name: 'kasse', query: {} },
-    ],
-    [
       { area: 'kasse', tab: 'ausgleich' },
-      { name: 'kasse', query: { tab: 'ausgleich' } },
+      { name: 'kasse', query: {} },
     ],
     [
       { area: 'kasse', tab: 'toepfe' },

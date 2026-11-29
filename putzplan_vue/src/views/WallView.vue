@@ -16,6 +16,7 @@
  * `useTornScrap`: er entsteht im Zettel und wird unter der Wand gezeigt.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import DailyQuestBoard from '@/components/DailyQuestBoard.vue'
 import WallNote from '../components/WallNote.vue'
 import WallDoneList from '../components/WallDoneList.vue'
 import WallScrap from '../components/WallScrap.vue'
@@ -866,6 +867,10 @@ const handleCreateQuickTask = async (data: { title: string; effort: number; note
         </button>
       </div>
     </div>
+
+    <!-- Daily Quests: eigener Bereich über der Wand, nicht im Packen der Zettel.
+         Beim Suchen weg — die Suche filtert nur Aufgaben. -->
+    <DailyQuestBoard v-if="!showSearch" />
 
     <!-- Die Wand: Kork, absolut positionierte Zettel, keine Überschriften. -->
     <div

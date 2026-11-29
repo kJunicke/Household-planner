@@ -50,6 +50,13 @@ const props = defineProps<{
    * und ohne Randnebel bleiben — heute nur „verschieben" am losen Zettel.
    */
   omit?: readonly PressDirection[]
+  /**
+   * Abweichende Beschriftung einzelner Richtungen — am Zettelchen heißt „oben"
+   * bearbeiten (→ `SUBTASK_LINES` in `WallNote.vue`).
+   */
+  lines?: Partial<Record<PressDirection, string[]>>
+  /** Wem der Kranz gilt, wenn nicht dem Zettel: der Titel des Zettelchens. */
+  subject?: string
 }>()
 
 /** Schleier über der App. Vom Nutzer abgenommen; nicht heller drehen. */
@@ -78,6 +85,13 @@ const LINES: Record<PressDirection, string[]> = {
   right: ['Aufwand', 'anpassen'],
 }
 const DIRS: PressDirection[] = ['down', 'up', 'left', 'right']
+const linesOf = (d: PressDirection) => props.lines?.[d] ?? LINES[d]
+/** Der Titel des Zettelchens, gekürzt — er ist Hinweis, kein Inhalt. */
+const subjectText = computed(() => {
+  const t = props.subject?.trim()
+  if (!t) return ''
+  return t.length > 32 ? `${t.slice(0, 31)}…` : t
+})
 /** Die beschrifteten Richtungen dieses Zettels (→ `omit`). */
 const shownDirs = computed(() => DIRS.filter((d) => !props.omit?.includes(d)))
 const LINE_H = 17
@@ -181,7 +195,7 @@ const measureLabels = () => {
   const next = { ...halfWidth.value }
   for (const d of DIRS) {
     let widest = 0
-    for (const line of LINES[d]) {
+    for (const line of linesOf(d)) {
       const el = measureEls.get(measureKey(d, line))
       if (!el) continue
       // `getBBox()` wirft in Umgebungen ohne Layout (jsdom, ausgeblendeter
@@ -211,7 +225,7 @@ const labelPoint = (d: PressDirection) => {
 }
 
 /** Erste Grundlinie: mehrzeilige Beschriftungen sitzen um den Randpunkt zentriert. */
-const firstLineY = (d: PressDirection) => labelPoint(d).y - ((LINES[d].length - 1) * LINE_H) / 2
+const firstLineY = (d: PressDirection) => labelPoint(d).y - ((linesOf(d).length - 1) * LINE_H) / 2
 
 onMounted(() => {
   // Noch einmal: zwischen Setup und Einhängen kann sich die Leiste geändert
@@ -302,6 +316,19 @@ const arrow = computed(() => {
 
       <rect x="0" y="0" :width="vw" :height="vh" :fill="VEIL" />
 
+      <!-- Am Zettelchen: wessen Kranz es ist, unter der oberen Beschriftung. -->
+      <text
+        v-if="subjectText"
+        class="dir-subject"
+        :fill="INK"
+        :x="vw / 2"
+        :y="IN + 36"
+        text-anchor="middle"
+        dominant-baseline="middle"
+      >
+        Unteraufgabe: {{ subjectText }}
+      </text>
+
       <template v-for="d in shownDirs" :key="d">
         <!-- Randnebel als Ellipse für **alle vier** Richtungen. Rechteck-Bahnen
              über die volle Höhe wirkten wie Streifen und sind verworfen.
@@ -330,7 +357,7 @@ const arrow = computed(() => {
           dominant-baseline="middle"
         >
           <tspan
-            v-for="(line, i) in LINES[d]"
+            v-for="(line, i) in linesOf(d)"
             :key="line"
             :x="labelPoint(d).x"
             :dy="i === 0 ? 0 : LINE_H"
@@ -346,7 +373,7 @@ const arrow = computed(() => {
       <g class="dir-measure" aria-hidden="true">
         <template v-for="d in DIRS" :key="d">
           <text
-            v-for="line in LINES[d]"
+            v-for="line in linesOf(d)"
             :key="line"
             :ref="(el) => setMeasureEl(measureKey(d, line), el)"
             class="dir-lab dir-lab--on"
@@ -404,6 +431,17 @@ const arrow = computed(() => {
   transition:
     opacity 120ms ease,
     font-size 120ms ease;
+}
+
+/* Wem der Kranz gilt (Zettelchen): kleiner und leiser als die Richtungen,
+   dieselbe Schrift und Kontur. */
+.dir-subject {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+  paint-order: stroke;
+  stroke: rgba(14, 28, 22, 0.85);
+  stroke-width: 3px;
 }
 
 .dir-lab--on {

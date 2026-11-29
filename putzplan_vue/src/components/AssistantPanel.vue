@@ -97,8 +97,10 @@ function toastChange(change: Change) {
 }
 
 interface Entry {
-  kind: 'user' | 'assistant' | 'action' | 'error' | 'fresh' | 'card'
+  kind: 'user' | 'assistant' | 'action' | 'error' | 'fresh' | 'card' | 'cutoff'
   text: string
+  /** Nur bei `cutoff`: was bis zum Abbruch schon dastand, zum Ausklappen. */
+  detail?: string
   /** Nur bei der Lösch-Karte: offen, bis ein Knopf sie beantwortet. */
   card?: { state: 'open' | 'deleted' | 'cancelled'; answer: (ok: boolean) => void }
 }
@@ -182,6 +184,20 @@ async function send(messages: Message[], overview: string): Promise<AssistantRep
   return data as AssistantReply
 }
 
+/**
+ * Von Hand frisch anfangen, wie sonst erst nach 30 Minuten (→ `historyExpiry`):
+ * Claude vergisst den Verlauf, der Chat wird leer. Gemachte Änderungen bleiben,
+ * ihre Toasts mit Rückgängig auch.
+ */
+function startNewChat() {
+  if (busy.value) return
+  history.value = []
+  entries.value = []
+  undone.splice(0)
+  draft.value = ''
+  inputEl.value?.focus()
+}
+
 async function submit() {
   const question = draft.value.trim()
   if (!question || busy.value) return
@@ -199,7 +215,7 @@ async function submit() {
 
   try {
     const overview = await captureOverview()
-    const { messages, actions } = await runAssistant(
+    const { messages, actions, cutOff } = await runAssistant(
       trimHistory([...history.value, { role: 'user', content }]),
       {
         send: (m) => send(m, overview),
@@ -212,7 +228,21 @@ async function submit() {
       entries.value.push({ kind: action.isError ? 'error' : 'action', text: action.summary })
     }
     const answer = textOf(messages[messages.length - 1]!)
-    if (answer) entries.value.push({ kind: 'assistant', text: withoutMarkdown(answer) })
+    if (cutOff?.draft) {
+      // Statt des Platzhaltersatzes aus `runAssistant`: was bis zum Abbruch dastand, zum Aufklappen.
+      entries.value.push({
+        kind: 'cutoff',
+        text: 'Die Antwort wurde zu lang, hier abgebrochen. Antippen zeigt, wie weit sie kam.',
+        detail: cutOff.draft,
+      })
+    } else {
+      if (answer) entries.value.push({ kind: 'assistant', text: withoutMarkdown(answer) })
+      if (cutOff)
+        entries.value.push({
+          kind: 'cutoff',
+          text: '… hier abgeschnitten, die Antwort wurde zu lang.',
+        })
+    }
   } catch (error) {
     entries.value.push({
       kind: 'error',
@@ -250,6 +280,14 @@ watch(open, async (isOpen) => {
           <span class="assistant-title">Assistent</span>
           <button
             type="button"
+            class="assistant-new"
+            :disabled="busy || entries.length === 0"
+            @click="startNewChat"
+          >
+            <i class="bi bi-plus-lg" /> Neuen Chat anfangen
+          </button>
+          <button
+            type="button"
             class="assistant-close"
             aria-label="Schließen"
             @click="open = false"
@@ -282,6 +320,10 @@ watch(open, async (isOpen) => {
                 Abgebrochen, nichts gelöscht.
               </p>
             </div>
+            <details v-else-if="entry.detail" class="assistant-entry cutoff">
+              <summary>{{ entry.text }}</summary>
+              <pre class="assistant-cutoff-draft">{{ entry.detail }}</pre>
+            </details>
             <p v-else :class="['assistant-entry', entry.kind]">{{ entry.text }}</p>
           </template>
           <p v-if="busy && !cardOpen" class="assistant-entry assistant">…</p>
@@ -334,11 +376,25 @@ watch(open, async (isOpen) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 14px;
   border-bottom: 2px solid var(--pw-line);
 }
 .assistant-title {
   font-weight: 700;
+}
+.assistant-new {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--pw-line);
+  border-radius: 999px;
+  color: inherit;
+  font-size: 0.85rem;
+  padding: 4px 12px;
+  min-height: 36px;
+}
+.assistant-new:disabled {
+  opacity: 0.4;
 }
 .assistant-close {
   background: none;
@@ -389,6 +445,26 @@ watch(open, async (isOpen) => {
   font-size: 0.85rem;
   border-top: 1px dashed var(--pw-line);
   padding-top: 6px;
+}
+.assistant-entry.cutoff {
+  align-self: stretch;
+  max-width: none;
+  color: var(--pw-ink-soft);
+  font-size: 0.85rem;
+}
+.assistant-entry.cutoff summary {
+  cursor: pointer;
+}
+.assistant-cutoff-draft {
+  margin: 6px 0 0;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  background: var(--pw-tape);
+  padding: 8px;
+  border-radius: 8px;
 }
 .assistant-entry.error {
   align-self: flex-start;

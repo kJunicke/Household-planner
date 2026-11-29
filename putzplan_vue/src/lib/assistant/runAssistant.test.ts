@@ -86,6 +86,42 @@ describe('runAssistant', () => {
     expect(textOf(last)).not.toBe('')
   })
 
+  describe('an answer cut off at max_tokens', () => {
+    const cutOff = (content: AssistantReply['content']): AssistantReply => ({
+      content,
+      stop_reason: 'max_tokens',
+    })
+
+    it('hands over the half-written tool call, so the user can see what was coming', async () => {
+      const { cutOff: shown } = await runAssistant(ask('Notiz'), {
+        send: async () =>
+          cutOff([
+            { type: 'tool_use', id: 't1', name: 'add_note', input: { content: 'Lange Notiz' } },
+          ]),
+        executeTool: vi.fn(),
+      })
+      expect(shown?.draft).toContain('add_note')
+      expect(shown?.draft).toContain('Lange Notiz')
+    })
+
+    it('says the text was cut, without repeating it as a draft', async () => {
+      const { messages, cutOff: shown } = await runAssistant(ask('x'), {
+        send: async () => cutOff([{ type: 'text', text: 'Erstens, zweitens' }]),
+        executeTool: vi.fn(),
+      })
+      expect(textOf(messages[messages.length - 1]!)).toBe('Erstens, zweitens')
+      expect(shown).toEqual({ draft: '' })
+    })
+
+    it('reports nothing cut on an ordinary answer', async () => {
+      const { cutOff: shown } = await runAssistant(ask('x'), {
+        send: async () => text('fertig'),
+        executeTool: vi.fn(),
+      })
+      expect(shown).toBeUndefined()
+    })
+  })
+
   describe('a delete card', () => {
     /** A tool that only asks; the delete itself runs behind the card's button. */
     function deletingTool() {

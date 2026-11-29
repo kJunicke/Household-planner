@@ -4,7 +4,8 @@
  *
  * Seiten werden fachlich benannt (`area`), nicht als Route; welche Route und
  * welcher Untertab dazugehören, weiß nur diese Datei. Untertabs stehen in der
- * Adresse (`/listen?tab=packlisten|todo`, ohne = Einkauf; `/kasse?tab=…&topf=…`).
+ * Adresse (`/listen?tab=packlisten|todo`, ohne = Einkauf; `/history?tab=punkte`;
+ * `/kasse?tab=…&topf=…`, ohne = Ausgleich).
  * Die offene Liste ist die `currentListId` ihres Stores, wie beim Tipp auf einen
  * Listen-Chip. Die Einstellungen sind keine Seite, sondern die Seitenleiste im
  * Header.
@@ -12,12 +13,14 @@
 import { ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
-type KasseTab = 'statistik' | 'ausgleich' | 'toepfe'
+type KasseTab = 'ausgleich' | 'toepfe'
 export type ListArea = 'shopping' | 'packing' | 'todo'
 
 export type AppPage =
   | { area: 'wall' }
   | { area: 'history' }
+  /** Punkte je Haushaltsmitglied: zweiter Reiter des Verlaufs. */
+  | { area: 'points' }
   | { area: 'notes' }
   | { area: 'settings' }
   | { area: 'kasse'; tab: KasseTab }
@@ -39,10 +42,12 @@ function routeFor(page: Exclude<AppPage, { area: 'settings' }>): RouteLocationRa
       return { name: 'home' }
     case 'history':
       return { name: 'history' }
+    case 'points':
+      return { name: 'history', query: { tab: 'punkte' } }
     case 'notes':
       return { name: 'notes' }
     case 'kasse':
-      return { name: 'kasse', query: page.tab === 'statistik' ? {} : { tab: page.tab } }
+      return { name: 'kasse', query: page.tab === 'ausgleich' ? {} : { tab: page.tab } }
     case 'pot':
       return { name: 'kasse', query: { tab: 'toepfe', topf: page.potId } }
     default: {

@@ -37,7 +37,7 @@
  * erledigt die Aufgabe noch einmal, mit Punkten und Fetzen wie an der Wand.
  */
 import { computed, ref, watch } from 'vue'
-import type { Task } from '@/types/Task'
+import type { SubtaskEdit, Task } from '@/types/Task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { stampStackOf } from '@/lib/stampStack'
@@ -47,10 +47,12 @@ import { useDirectionPress, type PressDirection } from '@/composables/useDirecti
 import { flyPoints } from '@/lib/pointsFlight'
 import { offerScrap } from '@/composables/useTornScrap'
 import WallDirectionMenu from './WallDirectionMenu.vue'
+import { stickerStage } from '@/lib/pointSticker'
 import ProjectWorkModal from './ProjectWorkModal.vue'
 import TaskCompletionModal from './TaskCompletionModal.vue'
 import TaskEditModal from './TaskEditModal.vue'
 import TaskAssignmentModal from './TaskAssignmentModal.vue'
+import type { SubtaskOrderChange } from '@/lib/subtaskOrder'
 import SubtaskManagementModal from './SubtaskManagementModal.vue'
 import TaskPostponeModal from './TaskPostponeModal.vue'
 import TaskRatingModal from './TaskRatingModal.vue'
@@ -194,10 +196,10 @@ const pointsLabel = computed(() => {
  * Stufe des Projekt-Abzeichens: 1–5 über den Bändern 0–9, 10–24, 25–49,
  * 50–99, ab 100 (gesetzt, nicht gemessen).
  *
- * **Bewusst eigene Klassen (`points--b1…b5`) statt `points--s0…s5`:** die
- * Sticker-Stufen sind die PUNKTZAHL einer Aufgabe; ein Projekt mit 21 Punkten
- * bekäme über `Math.min(5, …)` den Fünf-Punkte-Stern und läse sich als
- * „5 Punkte" statt „Stufe 5".
+ * **Bewusst eigene Klassen (`points--b1…b5`) statt `points--s0…s6`:** die
+ * Sticker-Stufen sind die PUNKTZAHL einer Aufgabe (→ `stickerStage`); ein
+ * Projekt mit 21 Punkten bekäme die Sonne und läse sich wie eine Aufgabe, die
+ * einmal 21 Punkte bringt, statt „Stufe 2".
  */
 const badgeStage = computed(() => {
   const p = displayPoints.value
@@ -216,7 +218,11 @@ const badgeStage = computed(() => {
  */
 const pointsShapeClass = computed(() => {
   if (unrated.value) return 'points--unrated'
-  if (!isProject.value) return `points--s${Math.min(5, Math.max(0, displayPoints.value))}`
+  if (!isProject.value) {
+    const sticker = `points--s${stickerStage(Math.max(0, displayPoints.value))}`
+    // Dreistellig liefe über die Innenfläche; ein- und zweistellig trägt die Stufe die Größe.
+    return pointsLabel.value.length >= 3 ? [sticker, 'points--fit3'] : sticker
+  }
   return [
     'points--badge',
     `points--b${badgeStage.value}`,
@@ -579,6 +585,9 @@ const isPressControl = (target: EventTarget | null): boolean =>
 const LOOSE_DEAD_DIRECTIONS: readonly PressDirection[] = ['up']
 
 const onPressDirection = (direction: PressDirection) => {
+  const subtask = pressedSubtask.value
+  if (subtask) return onSubtaskDirection(subtask, direction)
+  dialogSubtask.value = null
   if (isProject.value) {
     if (direction === 'down') openProjectWork()
     return
@@ -599,6 +608,68 @@ const onPressDirection = (direction: PressDirection) => {
     const el = root.value
     if (el) void tearNote(el)
   } else showCompletionModal.value = true
+}
+
+// --- Kranz an einem Zettelchen -----------------------------------------------
+
+/**
+ * Wer lange auf einem **Zettelchen** verweilt, bekommt den Kranz für die
+ * Unteraufgabe, nicht für den Zettel. Welches es war, steht am `pointerdown`
+ * fest (`data-subtask-id`); `useDirectionPress` selbst kennt die Stelle nicht.
+ */
+const pressSubtaskId = ref<string | null>(null)
+const pressedSubtask = computed(() =>
+  pressSubtaskId.value
+    ? (subtasks.value.find((s) => s.task_id === pressSubtaskId.value) ?? null)
+    : null,
+)
+
+/** Ein Ziel der Dialoge Zuweisen und Aufwand anpassen, wenn es nicht der Zettel ist. */
+const dialogSubtask = ref<Task | null>(null)
+const dialogTask = computed(() => dialogSubtask.value ?? props.task)
+
+const miniElement = (subtaskId: string) =>
+  root.value?.querySelector<HTMLElement>(`[data-subtask-id="${subtaskId}"]`) ?? null
+
+/**
+ * Am Zettelchen ist „oben" **bearbeiten** statt verschieben: verschobene
+ * Unteraufgaben weckt der nächtliche Cron nicht (`reset_recurring_tasks`
+ * kennt nur Hauptaufgaben), sie blieben für immer abgehakt.
+ */
+const SUBTASK_LINES: Partial<Record<PressDirection, string[]>> = { up: ['bearbeiten'] }
+
+/** Was am Zettelchen nichts tut: abgehakt ist es fertig, eine Checkliste hat keine Punkte. */
+const subtaskDeadDirections = (subtask: Task): PressDirection[] => {
+  if (tracksProgress.value && subtask.completed) return ['down', 'right']
+  if (subtask.subtask_points_mode === 'checklist') return ['right']
+  return []
+}
+
+const onSubtaskDirection = (subtask: Task, direction: PressDirection) => {
+  if (subtaskDeadDirections(subtask).includes(direction)) return
+  if (direction === 'up') {
+    editSubtaskId.value = subtask.task_id
+    showSubtaskManagementModal.value = true
+    return
+  }
+  const el = miniElement(subtask.task_id)
+  if (direction === 'down' || (direction === 'right' && isUnrated(subtask))) {
+    // Unbewertet gibt es keine Standardpunkte, von denen man abwiche (wie am Zettel).
+    if (el) void tearSubtask(subtask.task_id, el)
+    return
+  }
+  dialogSubtask.value = subtask
+  if (direction === 'left') showAssignmentModal.value = true
+  else showCompletionModal.value = true
+}
+
+const onNotePressDown = (event: PointerEvent) => {
+  // Ein zweiter Finger während einer offenen Geste ändert ihr Ziel nicht.
+  if (!pressOpen.value) {
+    const mini = event.target instanceof Element ? event.target.closest('.mini') : null
+    pressSubtaskId.value = mini instanceof HTMLElement ? (mini.dataset.subtaskId ?? null) : null
+  }
+  onPressDown(event)
 }
 
 const press = useDirectionPress({
@@ -645,11 +716,12 @@ const rotation = computed(() => rotationOf(props.task.task_id))
  * Die Zuweisungsfarbe steht **ausschließlich** an der Befestigung
  * (→ CONTEXT.md „Befestigung"); der Zettelrahmen bleibt immer konturlos.
  */
-const ownerColor = computed(() => {
-  if (!props.task.assigned_to) return null
-  const member = householdStore.householdMembers.find((m) => m.user_id === props.task.assigned_to)
+const memberColor = (userId: string | null): string | null => {
+  if (!userId) return null
+  const member = householdStore.householdMembers.find((m) => m.user_id === userId)
   return member?.user_color || null
-})
+}
+const ownerColor = computed(() => memberColor(props.task.assigned_to))
 
 /**
  * Ob jemand zuständig ist — über `ownerColor`, damit ein `assigned_to` auf ein
@@ -758,6 +830,8 @@ const onStampTap = () => {
 const showEditModal = ref(false)
 const showAssignmentModal = ref(false)
 const showSubtaskManagementModal = ref(false)
+/** Die Unteraufgabe, die das Fenster gleich aufgeklappt zum Bearbeiten zeigt (Kranz oben). */
+const editSubtaskId = ref<string | null>(null)
 const showPostponeModal = ref(false)
 /** „Erledigen mit angepasstem Aufwand" — nur über den Zug nach rechts. */
 const showCompletionModal = ref(false)
@@ -773,9 +847,11 @@ const showCompletionModal = ref(false)
  * fliegt nichts — „+0 P“ wäre kein Ereignis.
  */
 const handleCustomCompletion = async (effortOverride: number, note: string) => {
-  const el = root.value
+  const subtask = dialogSubtask.value
+  const el = subtask ? miniElement(subtask.task_id) : root.value
   const origin = el ? centerOf(el) : null
-  const applied = await taskStore.completeTask(props.task.task_id, {
+  if (subtask) markTorn(subtask.task_id)
+  const applied = await taskStore.completeTask(dialogTask.value.task_id, {
     effortOverride,
     completionNote: note,
   })
@@ -787,6 +863,8 @@ const handleCustomCompletion = async (effortOverride: number, note: string) => {
 /** Folge-Dialog-Muster: Bearbeiten schließt, der nächste öffnet. */
 const openFollowUp = (which: 'assign' | 'subtasks' | 'postpone') => {
   showEditModal.value = false
+  dialogSubtask.value = null
+  editSubtaskId.value = null
   if (which === 'assign') showAssignmentModal.value = true
   else if (which === 'subtasks') showSubtaskManagementModal.value = true
   else showPostponeModal.value = true
@@ -804,7 +882,7 @@ const handleEditDelete = async () => {
 }
 
 const handleAssignmentConfirm = async (userId: string | null, permanent: boolean) => {
-  await taskStore.assignTask(props.task.task_id, userId, permanent)
+  await taskStore.assignTask(dialogTask.value.task_id, userId, permanent)
   showAssignmentModal.value = false
 }
 
@@ -834,6 +912,14 @@ const handleUpdateSubtaskPointsMode = async (
 
 const handleDeleteSubtask = async (subtaskId: string) => {
   await taskStore.deleteTask(subtaskId)
+}
+
+const handleUpdateSubtask = async (subtaskId: string, updates: SubtaskEdit) => {
+  await taskStore.updateTask(subtaskId, updates)
+}
+
+const handleReorderSubtasks = async (changes: SubtaskOrderChange[]) => {
+  await taskStore.reorderSubtasks(changes)
 }
 
 const handlePostponeConfirm = async (targetDate: string) => {
@@ -870,7 +956,7 @@ const handlePostponeConfirm = async (targetDate: string) => {
     ]"
     :style="noteStyle"
     @click="onSurfaceTap"
-    @pointerdown="onPressDown"
+    @pointerdown="onNotePressDown"
     @pointermove="onPressMove"
     @pointerup="onPressUp"
     @pointercancel="onPressCancel"
@@ -927,9 +1013,10 @@ const handlePostponeConfirm = async (targetDate: string) => {
         <!-- NICHT `task.effort`: hier steht, was das Abreißen wirklich noch
              einbringt (→ `effectivePoints`) — dieselbe Zahl, die gleich fliegt.
 
-             Punkte als aufgeklebter Sticker: die FORM trägt den Wert (Kreis 1,
-             Quadrat 2, Sechseck 3, Wappen 4, Stern 5), die Zahl bestätigt ihn
-             nur — die Silhouette trägt auch bei Farbenblindheit.
+             Punkte als aufgeklebter Sticker: die FORM trägt das Punkteband
+             (Kreis 1–2, Quadrat 3–4, Sechseck 5–7, Wappen 8–11, Stern 12–19,
+             Sonne ab 20 → `stickerStage`), die Zahl nennt den Wert — die
+             Silhouette trägt auch bei Farbenblindheit.
 
              Bei einem PROJEKT steht hier die Bilanz der verschlungenen Punkte
              (→ `displayPoints`), als Abzeichen mit eigenem Bild
@@ -1001,11 +1088,21 @@ const handlePostponeConfirm = async (targetDate: string) => {
           'mini--done': tracksProgress && subtask.completed,
           'mini--torn': recentlyTorn.has(subtask.task_id),
           'mini--tearing': tearActiveId === subtask.task_id,
+          'mini--pressed': pressOpen && pressSubtaskId === subtask.task_id,
         }"
+        :data-subtask-id="subtask.task_id"
         :style="miniStyle(subtask.task_id)"
         @click.stop
       >
-        <span class="mini-title">{{ subtask.title }}</span>
+        <span class="mini-title"
+          ><span
+            v-if="memberColor(subtask.assigned_to)"
+            class="mini-owner"
+            :style="{ background: memberColor(subtask.assigned_to)! }"
+            aria-hidden="true"
+          ></span
+          >{{ subtask.title }}</span
+        >
         <span v-if="subtask.subtask_points_mode !== 'checklist'" class="mini-points">
           <template v-if="subtask.effort === null">unbewertet</template>
           <template v-else>
@@ -1077,8 +1174,19 @@ const handlePostponeConfirm = async (targetDate: string) => {
          den Loslass-Klick — ohne sichtbares Anheben verpuffte der Tipp
          unerklärt. Ein Zettel, der sich hebt, sagt „ich höre zu", ohne eine
          Richtung zu versprechen. -->
+    <!-- Am Zettelchen (→ `pressedSubtask`) auch an einem Projekt: die
+         Unteraufgabe hat alle vier Richtungen, nur „oben" heißt dort bearbeiten. -->
     <WallDirectionMenu
-      v-if="pressOpen && !isProject"
+      v-if="pressOpen && pressedSubtask"
+      :origin="pressOrigin"
+      :tip="pressTip"
+      :active="pressDirection"
+      :lines="SUBTASK_LINES"
+      :subject="pressedSubtask.title"
+      :omit="subtaskDeadDirections(pressedSubtask)"
+    />
+    <WallDirectionMenu
+      v-else-if="pressOpen && !isProject"
       :origin="pressOrigin"
       :tip="pressTip"
       :active="pressDirection"
@@ -1088,8 +1196,8 @@ const handlePostponeConfirm = async (targetDate: string) => {
     <!-- Zug nach rechts: erledigen mit angepasstem Aufwand. -->
     <TaskCompletionModal
       v-if="showCompletionModal"
-      :taskTitle="props.task.title"
-      :defaultEffort="props.task.effort"
+      :taskTitle="dialogTask.title"
+      :defaultEffort="dialogTask.effort"
       :isLoading="taskStore.isLoading"
       @close="showCompletionModal = false"
       @confirm="handleCustomCompletion"
@@ -1130,8 +1238,8 @@ const handlePostponeConfirm = async (targetDate: string) => {
 
     <TaskAssignmentModal
       v-if="showAssignmentModal"
-      :currentAssignedTo="props.task.assigned_to"
-      :currentPermanent="props.task.assignment_permanent"
+      :currentAssignedTo="dialogTask.assigned_to"
+      :currentPermanent="dialogTask.assignment_permanent"
       :householdMembers="householdStore.householdMembers"
       @close="showAssignmentModal = false"
       @confirm="handleAssignmentConfirm"
@@ -1141,10 +1249,13 @@ const handlePostponeConfirm = async (targetDate: string) => {
       v-if="showSubtaskManagementModal"
       :parentTask="props.task"
       :existingSubtasks="subtasks"
-      @close="showSubtaskManagementModal = false"
+      :initialEditId="editSubtaskId"
+      @close="((showSubtaskManagementModal = false), (editSubtaskId = null))"
       @createSubtask="handleCreateSubtask"
       @updateSubtaskPointsMode="handleUpdateSubtaskPointsMode"
       @deleteSubtask="handleDeleteSubtask"
+      @updateSubtask="handleUpdateSubtask"
+      @reorderSubtasks="handleReorderSubtasks"
     />
 
     <TaskPostponeModal
@@ -1491,14 +1602,10 @@ const handlePostponeConfirm = async (targetDate: string) => {
   clip-path: polygon(50% 0, 100% 18%, 100% 62%, 50% 100%, 0 62%, 0 18%);
 }
 
-/* Der Stern ist absichtlich der einzige, der aus der Reihe fällt: größer,
-   golden, stärker geneigt. Fünf Punkte sind der Ausreißer.
-
-   Werte über 5 gibt es nicht: `tasks.effort` und
-   `task_completions.effort_override` tragen beide einen CHECK auf höchstens 5,
-   `bonus` ist eine eigene Completion mit eigenem Wert ≤ 5. Das `Math.min(5, …)`
-   in `pointsShapeClass` ist für Nicht-Projekte reine Vorsorge; fällt die
-   CHECK-Grenze, fällt auch diese Palette an. */
+/* Stufen nach Punktebändern (→ `stickerStage` in lib/pointSticker.ts): Kreis
+   1–2, Quadrat 3–4, Sechseck 5–7, Wappen 8–11, Stern 12–19, Sonne ab 20.
+   Stern und Sonne fallen aus der Reihe: größer, golden bzw. glühend, stärker
+   geneigt — das sind die großen Brocken. */
 .points--s5 {
   width: 39.1px;
   height: 39.1px;
@@ -1519,11 +1626,45 @@ const handlePostponeConfirm = async (targetDate: string) => {
   );
 }
 
+.points--s6 {
+  width: 43px;
+  height: 43px;
+  transform: rotate(-12deg);
+  background: #f2995a;
+  font-size: 13.6px;
+  clip-path: polygon(
+    50% 0%,
+    60.4% 11.4%,
+    75% 6.7%,
+    78.3% 21.7%,
+    93.3% 25%,
+    88.6% 39.6%,
+    100% 50%,
+    88.6% 60.4%,
+    93.3% 75%,
+    78.3% 78.3%,
+    75% 93.3%,
+    60.4% 88.6%,
+    50% 100%,
+    39.6% 88.6%,
+    25% 93.3%,
+    21.7% 78.3%,
+    6.7% 75%,
+    11.4% 60.4%,
+    0% 50%,
+    11.4% 39.6%,
+    6.7% 25%,
+    21.7% 21.7%,
+    25% 6.7%,
+    39.6% 11.4%
+  );
+}
+
 /* --- Projekt-Abzeichen statt Punkte-Sticker ---------------------------------
    An dieser Stelle steht beim Projekt, wie viele Punkte es bis jetzt
    VERSCHLUNGEN hat — eine Bilanz, kein Versprechen. Das Bild ist deshalb ein
    anderes: eine **Siegelmarke mit umlaufender Skala**, getrennt von
-   `.points--s0…s5` (Begründung bei `badgeStage` im Skript).
+   `.points--s0…s6` (Begründung bei `badgeStage` im Skript).
 
    **Zwei Merkmale tragen die fünf Stufen**, ein drittes schmückt nur:
 
@@ -1767,6 +1908,24 @@ const handlePostponeConfirm = async (targetDate: string) => {
   font-size: 14.4px;
   font-weight: 700;
   line-height: 1.15;
+}
+
+/* Zuständige Person einer Unteraufgabe (Kranz links am Zettelchen): ein Punkt
+   in ihrer Farbe vor dem Titel — die Befestigung gehört dem ganzen Zettel. */
+.mini-owner {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.3em;
+  border-radius: 50%;
+  vertical-align: 0.1em;
+}
+
+/* Gehalten: das Zettelchen hebt sich, damit klar ist, wem der Kranz gilt. */
+.mini--pressed {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 3px 5px 0 rgba(36, 31, 26, 0.3);
+  z-index: 3;
 }
 
 /* Papierwechsel im Wechsel der Zettelchen — ein Stapel, kein Raster. */

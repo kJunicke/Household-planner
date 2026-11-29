@@ -12,6 +12,7 @@ const APP_GUIDE = `# Anleitung Putzplan
 Unten fünf Seiten: Putzen, Verlauf, Kasse, Listen, Notizen. Oben auf jeder Seite der Wochenziel-Balken (nur Anzeige), der Chat-Knopf (Sprechblase) und rechts das Logo: es öffnet die Einstellungen.
 
 ## Putzen (Pinnwand, Seite „putzen“)
+- Ganz oben die Daily Quest (heute: „10 Minuten aufräumen“): persönlich und für einen Tag, jedes Mitglied erledigt sie für sich mit „Quest erfüllt“ und bekommt einen Bonuspunkt. Sie steht als „Daily Quest: …“ im Verlauf; dort gelöscht, ist sie wieder offen.
 - Jede Aufgabe hängt als Zettel an der Wand. Das Papier zeigt den Typ (wiederkehrend, täglich, einmalig, Projekt), die Befestigung in der Farbe der zuständigen Person die Zuweisung.
 - Neue Aufgabe: schwebender Knopf mit Lupe und Plus → Suchfeld „Aufgabe suchen oder erstellen…“ → „Aufgabe erstellen“ (Titel, Punkte, Typ, Tage bis zum nächsten Putzen). Gibt es eine gleichnamige Aufgabe schon, wird sie nicht angeboten (Duplikat).
 - Quick-Aufgabe (etwas Erledigtes, das nicht an der Wand hing): im selben Suchfeld „Quick-Aufgabe abschließen“ → Titel, Punkte, Notiz.
@@ -19,8 +20,10 @@ Unten fünf Seiten: Putzen, Verlauf, Kasse, Listen, Notizen. Oben auf jeder Seit
 - Kranz: Zettel gedrückt halten, dann mit demselben Finger ziehen: unten = erledigen, oben = verschieben, links = zuweisen, rechts = Punkte dieses Mal anpassen (Abweichung, braucht eine Begründung).
 - Eine unbewertete Aufgabe (ohne Standardpunkte) öffnet vor dem Erledigen die Punktwahl; der gewählte Wert gilt danach immer.
 - Projekte haben keinen Kranz; nach unten ziehen öffnet „Am Projekt arbeiten“.
+- Kranz an einer Unteraufgabe: im aufgeklappten Zettel das Zettelchen gedrückt halten; unten = erledigen, links = zuweisen, rechts = Punkte dieses Mal anpassen, oben = bearbeiten (Name, Punkte). Gilt auch an Projekten.
 - Überstempeln: Tipp auf den Stempel legt WICHTIG, dann DRINGEND, dann wieder sauber. Fällt beim Erledigen weg.
 - Tipp auf einen Zettel mit Unteraufgaben klappt ihn auf. Der Stift auf dem Zettel öffnet „Aufgabe bearbeiten“ (Titel, Typ, Punkte, Wiederholung, Verschieben, Zuweisen, Unteraufgaben, Löschen).
+- Unteraufgaben (Stift → „Unteraufgaben“): neue anlegen; bei bestehenden Tipp auf die Zeile bearbeitet Name und Punkte, die Pfeile links ändern die Reihenfolge, der Mülleimer löscht.
 - Typen: wiederkehrend (alle X Tage wieder dran), täglich (setzt sich jede Nacht selbst zurück), einmalig, Projekt (wird nie fertig; man arbeitet daran über „Am Projekt arbeiten“).
 - Der Stempel unten auf dem Zettel zeigt, wie sie steht: NEU (noch nie gemacht), FÄLLIG, bei täglichen BEDARF, bei Projekten ein Spruch. Überfällig ist eine Aufgabe, die dran ist und deren Tage abgelaufen sind; gezählt wird ab dem Ablauf.
 - Zuweisen: Kranz links oder Stift → „Zuweisen“; Mitglied oder „Niemand“ wählen. „Zuweisung dauerhaft beibehalten“ lässt sie auch nach dem Putzen stehen, sonst fällt sie mit dem Erledigen weg.
@@ -29,12 +32,12 @@ Unten fünf Seiten: Putzen, Verlauf, Kasse, Listen, Notizen. Oben auf jeder Seit
 - Erledigt-Streifen unter der Wand: je Aufgabe Stift und „Wieder dreckig“ (wieder dran, die Punkte bleiben).
 - Die Suche filtert die Wand; erledigte Treffer erscheinen als lose Zettel, Tipp auf die Nadelstelle ist „wieder dreckig“.
 
-## Verlauf (Seite „verlauf“)
-- Alle Erledigungen; Suchfeld „Aufgabe, Person, Notiz…“. Tipp auf eine Zeile zeigt die Notiz.
-- Nach links wischen löscht einen eigenen Eintrag.
+## Verlauf (Seiten „verlauf“, „verlauf_punkte“)
+- Zwei Reiter: Einträge und Punkte.
+- Einträge: alle Erledigungen; Suchfeld „Aufgabe, Person, Notiz…“. Tipp auf eine Zeile zeigt die Notiz. Nach links wischen löscht einen eigenen Eintrag.
+- Punkte: Punkte je Mitglied nach Zeitraum (Gesamt, Woche, Monat, Jahr), nur Anzeige.
 
-## Kasse (Seiten „kasse_statistik“, „kasse_ausgleich“, „toepfe“)
-- Statistik: Punkte nach Zeitraum (Gesamt, Woche, Monat, Jahr), nur Anzeige.
+## Kasse (Seiten „kasse_ausgleich“, „toepfe“)
 - Ausgleich: oben die Umrechnung („Kurs: 1 Pkt. = … €“, Tipp zum Ändern). Unter „Offene Salden“ die Bilanz je Paar mit Knopf „Ausgleichen“; „Neu“ öffnet „Neuer Ausgleich“ (Von, An, Punkte, Art: Aktivität, Geld, Überraschung, Sonstiges oder Topf, Betrag, Kommentar, Datum). Die Art „Topf“ ist das Verrechnen mit dem Haushaltstopf: es erscheint nur, wenn „Von“ dort bei „An“ Geld gut hat, und trägt zugleich eine Rückzahlung im Haushaltstopf ein.
 - Töpfe: „+ Topf“ legt einen Topf für einen Anlass an (Anlass, Teilnehmer). Der Haushaltstopf ist immer da. Tipp auf eine Karte öffnet den Topf.
 - Im Topf: „+ Ausgabe“ (Beschreibung, Betrag, Bezahlt von, Datum, Aufteilung: gleich, ganze Gruppe oder erweitert) und „Rückzahlung“ (Von, An, Betrag, Datum). „Vorschlag zum Ausgleichen“ zeigt, wer wem überweist; ein Tipp trägt die Rückzahlung vorausgefüllt ein. Tipp auf einen Eintrag bearbeitet oder löscht ihn. Unten Teilnehmer eintragen, Gastlink, Abschließen, Wieder öffnen, Löschen.

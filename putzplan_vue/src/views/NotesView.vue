@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useNotesStore } from '@/stores/notesStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import type { Note } from '@/types/Note'
@@ -23,9 +23,36 @@ const handleCreateNote = async () => {
   newNoteContent.value = ''
 }
 
-const startEditing = (note: Note) => {
+const editField = ref<HTMLTextAreaElement | null>(null)
+// Als Funktion: ein `ref="…"` in `v-for` sammelte ein Feld aller Zeilen.
+const setEditField = (el: unknown) => {
+  editField.value = el instanceof HTMLTextAreaElement ? el : null
+}
+/** Höhe der Notizkarte vor dem Bearbeiten — so groß bleibt sie im Bearbeiten. */
+let cardHeightBefore = 0
+
+/**
+ * Das Feld nimmt so viel Höhe, dass die Karte so groß bleibt wie eben, und
+ * wächst mit dem Text — nie ein Feld, in dem man scrollen muss.
+ */
+const fitEditField = () => {
+  const field = editField.value
+  const card = field?.closest<HTMLElement>('.note-item')
+  if (!field || !card) return
+  field.style.height = 'auto'
+  const borders = field.offsetHeight - field.clientHeight
+  const rest = card.offsetHeight - field.offsetHeight
+  field.style.height = `${Math.max(field.scrollHeight + borders, cardHeightBefore - rest)}px`
+}
+
+const startEditing = async (note: Note, event: MouseEvent) => {
+  const card = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('.note-item')
+  cardHeightBefore = card?.offsetHeight ?? 0
   editingNote.value = note
   editContent.value = note.content
+  await nextTick()
+  fitEditField()
+  editField.value?.focus()
 }
 
 const cancelEditing = () => {
@@ -159,7 +186,7 @@ onUnmounted(() => {
             <div class="note-actions">
               <button
                 class="btn btn-sm btn-outline-secondary"
-                @click="startEditing(note)"
+                @click="startEditing(note, $event)"
                 title="Bearbeiten"
               >
                 <i class="bi bi-pencil"></i>
@@ -178,10 +205,12 @@ onUnmounted(() => {
           <template v-else>
             <div class="note-edit">
               <textarea
+                :ref="setEditField"
                 v-model="editContent"
-                class="form-control"
+                class="form-control note-edit-field"
                 rows="3"
                 :maxlength="NOTE_CONTENT_MAX_LENGTH"
+                @input="fitEditField"
               ></textarea>
               <div class="edit-actions mt-2">
                 <button class="btn btn-sm btn-secondary" @click="cancelEditing">Abbrechen</button>
@@ -318,6 +347,12 @@ onUnmounted(() => {
 
 .note-edit {
   flex: 1;
+}
+
+/* Die Höhe setzt `fitEditField`; von Hand ziehen bräuchte es nicht. */
+.note-edit-field {
+  resize: none;
+  overflow: hidden;
 }
 
 .edit-actions {

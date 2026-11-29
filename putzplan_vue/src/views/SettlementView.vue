@@ -122,7 +122,7 @@ onUnmounted(() => {
 <template>
   <div class="page-container">
     <div class="container-fluid">
-      <!-- Titel kommt vom Tab darüber (Statistik/Ausgleich) -->
+      <!-- Titel kommt vom Reiter darüber -->
       <div class="page-header-row">
         <form v-if="editingRate" class="rate-edit" @submit.prevent="saveRate">
           <span>1 Pkt. =</span>

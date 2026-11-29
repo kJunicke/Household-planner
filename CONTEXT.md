@@ -67,6 +67,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Stehen an den **Bildschirmrändern**, nicht um den Zettel — sonst verdeckt der Daumen die Hälfte.
 - Erklärt die Geste, ersetzt sie nicht: gezogen wird mit demselben Finger; Loslassen ohne erreichte Richtung tut nichts.
 - **Projekte haben keinen Kranz** — bei ihnen führt nur eine Richtung zu etwas.
+- **Am Zettelchen gilt der Kranz der Unteraufgabe**, nicht dem Zettel: wer auf einem Zettelchen verweilt, erledigt, weist zu und passt den Aufwand für die Unteraufgabe an. „Oben“ heißt dort **bearbeiten** (Name, Punkte), nicht verschieben — der nächtliche Cron weckt nur Hauptaufgaben, eine verschobene Unteraufgabe käme nie zurück. Auch an Projekten.
 - **Am Eselsohr erscheint kein Kranz** — das **Abreißen** ist eine eigene Geste mit eigenem Ziel, keine Richtungswahl.
 - Zu vermeiden: *Kreideränder*, *Randbeschriftung*.
 
@@ -83,6 +84,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 ### Befestigung
 - Was einen **Zettel** an der Wand hält. Die Sorte hängt am Aufgabentyp: **Reißzwecke** (wiederkehrend, einmalig), **Klebestreifen** (täglich), **doppelte Büroklammer** (Projekt).
 - Die Befestigung ist der **einzige Träger der Zuweisung**: Farbe der zuständigen Person, sonst neutral. Kein Rahmen, keine zweite Farbstelle — ein Zeichen, eine Aussage.
+- **Ausnahme Zettelchen:** eine Unteraufgabe hat keine eigene Befestigung; ihre Zuweisung (Kranz links am Zettelchen) zeigt ein Punkt in der Personenfarbe vor ihrem Titel. Der Zettel selbst bleibt bei einer Farbstelle.
 - Die Aussage gehört der Rolle, nicht der Form: **jede** Sorte trägt die Zuweisungsfarbe, sonst hätte ein Zettel je nach Typ verschieden viel zu sagen.
 
 ### wieder dreckig
@@ -114,6 +116,11 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Die Aufgabe verlässt „Jetzt dran" und erscheint unter **Erledigt** mit „verschoben auf …" statt einer Fälligkeit. Am gewählten Tag holt der nächtliche Cron sie zurück.
 - Technisch: `completed` wird gesetzt (bleibt alleinige Antwort auf „ist die Aufgabe dran"), das **Verschiebe-Datum** liegt in einer eigenen Spalte — nur Weckruf für den Cron, keine zweite Dranheits-Quelle. „Wieder dreckig" leert sie.
 - Nicht verfügbar bei täglichen Aufgaben (setzen sich nächtlich selbst zurück) und Projekten (durchgehend bearbeitbar, sammeln keine Überfällig-Tage).
+
+### Daily Quest
+- Persönliche Tagesaufgabe ganz oben über der Pinnwand, als Aushang gestaltet. Gilt für **jedes Mitglied einzeln** und für einen Kalendertag: erledigt sie einer, bleibt sie für die anderen offen; am nächsten Tag ist sie für alle wieder da.
+- Bringt einen **Bonuspunkt**. Gebucht als **Quick-Aufgabe** „Daily Quest: <Titel>“ — zählt damit wie jede Erledigung, ohne eigene Tabelle; wer den Eintrag im Verlauf löscht, hat sie wieder offen.
+- Die Quests stehen fest im Code (`lib/dailyQuests.ts`); die erste ist „10 Minuten aufräumen“.
 
 ### Quick-Aufgabe
 - Etwas Erledigtes, das nicht an der Wand hing, nachträglich mit Titel und Punkten verbuchen — ohne Zettel.
@@ -177,7 +184,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Sonst darf jeder Teilnehmer jede Ausgabe und Rückzahlung bearbeiten und löschen; jeder Eintrag zeigt, wer ihn zuletzt geändert hat.
 
 ### Kasse
-- Der Bereich der App für Statistik, **Ausgleich** und **Töpfe** — vormals „Übersicht“.
+- Der Bereich der App für **Ausgleich** und **Töpfe** — vormals „Übersicht“. Die Punkte je Mitglied stehen seit 29.11.2026 als Reiter „Punkte“ im Verlauf.
 
 ### Ausgabe
 - Ein Betrag, den ein Teilnehmer eines **Topfs** bezahlt hat, mit Datum, Beschreibung und **Aufteilung**.

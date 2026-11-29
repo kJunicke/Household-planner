@@ -22,13 +22,14 @@
  * die nächste Fälligkeit teils um Monate zu früh zurück.
  */
 import { computed, ref } from 'vue'
-import type { Task } from '@/types/Task'
+import type { SubtaskEdit, Task } from '@/types/Task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { scheduleOf } from '@/lib/taskSchedule'
 import { dropScrap } from '@/composables/useTornScrap'
 import TaskEditModal from './TaskEditModal.vue'
 import TaskAssignmentModal from './TaskAssignmentModal.vue'
+import type { SubtaskOrderChange } from '@/lib/subtaskOrder'
 import SubtaskManagementModal from './SubtaskManagementModal.vue'
 import TaskPostponeModal from './TaskPostponeModal.vue'
 import { flashedTaskIds } from '@/lib/assistant/followApp'
@@ -303,6 +304,14 @@ const handleDeleteSubtask = async (subtaskId: string) => {
   await taskStore.deleteTask(subtaskId)
 }
 
+const handleUpdateSubtask = async (subtaskId: string, updates: SubtaskEdit) => {
+  await taskStore.updateTask(subtaskId, updates)
+}
+
+const handleReorderSubtasks = async (changes: SubtaskOrderChange[]) => {
+  await taskStore.reorderSubtasks(changes)
+}
+
 const handlePostponeConfirm = async (targetDate: string) => {
   if (!targetTaskId.value) return
   const success = await taskStore.postponeTask(targetTaskId.value, targetDate)
@@ -371,6 +380,8 @@ const handlePostponeConfirm = async (targetDate: string) => {
       @createSubtask="handleCreateSubtask"
       @updateSubtaskPointsMode="handleUpdateSubtaskPointsMode"
       @deleteSubtask="handleDeleteSubtask"
+      @updateSubtask="handleUpdateSubtask"
+      @reorderSubtasks="handleReorderSubtasks"
     />
 
     <TaskPostponeModal

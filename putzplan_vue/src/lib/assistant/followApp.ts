@@ -72,7 +72,10 @@ export function followApp(
   const shownPage = (): AssistantPage | null => {
     if (router.currentRoute.value.name === 'notes') return { area: 'notes' }
     if (router.currentRoute.value.name === 'home') return { area: 'wall' }
-    if (router.currentRoute.value.name === 'history') return { area: 'history' }
+    if (router.currentRoute.value.name === 'history') {
+      // Auf dem Reiter Punkte gibt es keine Zeile, die aufleuchten könnte.
+      return router.currentRoute.value.query.tab === 'punkte' ? null : { area: 'history' }
+    }
     const potId = router.currentRoute.value.query.topf
     if (router.currentRoute.value.name === 'kasse' && typeof potId === 'string') {
       return { area: 'pot', potId }

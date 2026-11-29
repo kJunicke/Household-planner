@@ -13,7 +13,7 @@ const router = createRouter({
     {
       path: '/history',
       name: 'history',
-      component: () => import('../views/HistoryView.vue'),
+      component: () => import('../views/VerlaufView.vue'),
     },
     {
       path: '/kasse',
@@ -27,7 +27,7 @@ const router = createRouter({
     },
     {
       path: '/stats',
-      redirect: '/kasse',
+      redirect: { name: 'history', query: { tab: 'punkte' } },
     },
     {
       path: '/listen',
