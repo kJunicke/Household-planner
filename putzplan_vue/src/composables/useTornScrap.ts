@@ -39,6 +39,12 @@ export interface TornScrap {
   title: string
   /** Was beim Abreißen in die Leiste geflogen ist — 0 bei einem Abriss ohne Punkte. */
   points: number
+  /**
+   * Eigenes Zurückkleben, für Abrisse ohne Zettel an der Wand: die **Daily
+   * Quest** ist eine Quick-Aufgabe, ihre Erledigung wird einfach gelöscht. Ohne
+   * nimmt `taskStore.undoCompletion` die Erledigung von `taskId` zurück.
+   */
+  undo?: () => Promise<boolean>
 }
 
 const scrap = ref<TornScrap | null>(null)
@@ -107,7 +113,7 @@ export const undoScrap = async (): Promise<void> => {
   if (!current || busy.value) return
   busy.value = true
   try {
-    await useTaskStore().undoCompletion(current.taskId)
+    await (current.undo ? current.undo() : useTaskStore().undoCompletion(current.taskId))
   } finally {
     busy.value = false
     // Unabhängig vom Ausgang: das Fenster ist verbraucht. Bei Erfolg hängt der

@@ -868,47 +868,50 @@ const handleCreateQuickTask = async (data: { title: string; effort: number; note
       </div>
     </div>
 
-    <!-- Daily Quests: eigener Bereich über der Wand, nicht im Packen der Zettel.
-         Beim Suchen weg — die Suche filtert nur Aufgaben. -->
-    <DailyQuestBoard v-if="!showSearch" />
+    <!-- Der Kork: oben die Daily Quests, darunter die Zettel — eine Wand.
+         Die Quests stehen im Fluss über dem gepackten Bereich, nicht im
+         Packen der Zettel. Beim Suchen weg — die Suche filtert nur Aufgaben. -->
+    <div class="pw-wall wall-board">
+      <DailyQuestBoard v-if="!showSearch" />
 
-    <!-- Die Wand: Kork, absolut positionierte Zettel, keine Überschriften. -->
-    <div
-      ref="wallEl"
-      class="pw-wall wall"
-      :class="{ 'wall--unpacked': !hasPacked }"
-      :style="{
-        height: `${wallHeight}px`,
-        minHeight: hasPacked ? undefined : placeholderMinHeight,
-      }"
-    >
-      <!-- Platzhalter, solange noch kein Packlauf durchgehalten hat. Er steht IN
+      <!-- Die Zettel: absolut positioniert, keine Überschriften. -->
+      <div
+        ref="wallEl"
+        class="wall"
+        :class="{ 'wall--unpacked': !hasPacked }"
+        :style="{
+          height: `${wallHeight}px`,
+          minHeight: hasPacked ? undefined : placeholderMinHeight,
+        }"
+      >
+        <!-- Platzhalter, solange noch kein Packlauf durchgehalten hat. Er steht IN
            der Wand: so trägt die Wand selbst die Mindesthöhe und die Seite springt
            nicht, wenn die Zettel erscheinen. -->
-      <div v-if="!hasPacked" class="skeleton-loading wall-skeleton">
-        <div class="skeleton-card"></div>
-        <div class="skeleton-card"></div>
-      </div>
+        <div v-if="!hasPacked" class="skeleton-loading wall-skeleton">
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+        </div>
 
-      <!-- Die gezeigten Zettel werden IMMER gerendert, auch vor dem ersten
+        <!-- Die gezeigten Zettel werden IMMER gerendert, auch vor dem ersten
            Packlauf — `relayout` misst sie am DOM, ein `v-if` hier nähme ihm die
            Vorlage. Verborgen werden sie deshalb nur optisch, über die Hülle:
            `opacity` lässt die Messung unberührt (anders als `display: none`).
            Was die Suche wegfiltert, fehlt dagegen ganz (`shownTasks`) und wird
            deshalb auch nicht gemessen. -->
-      <div class="wall-notes">
-        <WallNote
-          v-for="task in shownTasks"
-          :key="task.task_id"
-          :ref="(instance) => setNoteEl(task.task_id, instance)"
-          :task="task"
-          :expanded="expandedIds.has(task.task_id)"
-          :loose="looseIds.has(task.task_id)"
-          @toggle="toggleNote"
-          @repin="repinFromSearch"
-          @gesture-start="gestureNoteId = $event"
-          @gesture-end="gestureNoteId = gestureNoteId === $event ? null : gestureNoteId"
-        />
+        <div class="wall-notes">
+          <WallNote
+            v-for="task in shownTasks"
+            :key="task.task_id"
+            :ref="(instance) => setNoteEl(task.task_id, instance)"
+            :task="task"
+            :expanded="expandedIds.has(task.task_id)"
+            :loose="looseIds.has(task.task_id)"
+            @toggle="toggleNote"
+            @repin="repinFromSearch"
+            @gesture-start="gestureNoteId = $event"
+            @gesture-end="gestureNoteId = gestureNoteId === $event ? null : gestureNoteId"
+          />
+        </div>
       </div>
     </div>
 
@@ -980,8 +983,14 @@ const handleCreateQuickTask = async (data: { title: string; effort: number; note
   padding: 10px 8px calc(148px + env(safe-area-inset-bottom) + var(--app-header-height, 0px));
 }
 
+/* Der Kork um Quests und Zettel, `.pw-wall` (pinnwand.css) liefert ihn. Ein
+   Element für beide, damit das Korkmuster nicht an der Quest abreißt. */
+.wall-board {
+  border: 2px solid rgba(0, 0, 0, 0.12);
+}
+
 /* Der Bezugsrahmen der absolut positionierten Zettel. Die Höhe kommt aus dem
-   Packen, nicht aus dem Inhalt. `.pw-wall` (pinnwand.css) liefert den Kork.
+   Packen, nicht aus dem Inhalt; den Kork trägt `.wall-board` darum herum.
 
    KEIN `padding-top` für die überstehenden Befestigungen. Das Polster steckt im
    Raster selbst (`topPaddingFor` in `wallLayout.ts`): die oberste Reihe beginnt
@@ -1000,7 +1009,6 @@ const handleCreateQuickTask = async (data: { title: string; effort: number; note
      sichtbar, die über die Oberkante hinausragen. */
   overflow-x: clip;
   overflow-y: visible;
-  border: 2px solid rgba(0, 0, 0, 0.12);
   transition: height 0.42s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 

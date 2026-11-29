@@ -42,7 +42,12 @@ const scrolling = useScrollQuiet()
  * heraus.
  */
 watch(
-  () => Boolean(scrap.value) && !taskStore.tasks.some((t) => t.task_id === scrap.value?.taskId),
+  // Ein Fetzen mit eigenem Zurückkleben (Daily Quest) hat keinen Zettel im
+  // Store; ihm fehlt nichts, wenn keiner da ist.
+  () =>
+    Boolean(scrap.value) &&
+    !scrap.value?.undo &&
+    !taskStore.tasks.some((t) => t.task_id === scrap.value?.taskId),
   (gone) => {
     if (gone && scrap.value) dropScrap(scrap.value.taskId)
   },

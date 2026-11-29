@@ -118,8 +118,10 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Nicht verfügbar bei täglichen Aufgaben (setzen sich nächtlich selbst zurück) und Projekten (durchgehend bearbeitbar, sammeln keine Überfällig-Tage).
 
 ### Daily Quest
-- Persönliche Tagesaufgabe ganz oben über der Pinnwand, als Aushang gestaltet. Gilt für **jedes Mitglied einzeln** und für einen Kalendertag: erledigt sie einer, bleibt sie für die anderen offen; am nächsten Tag ist sie für alle wieder da.
-- Bringt einen **Bonuspunkt**. Gebucht als **Quick-Aufgabe** „Daily Quest: <Titel>“ — zählt damit wie jede Erledigung, ohne eigene Tabelle; wer den Eintrag im Verlauf löscht, hat sie wieder offen.
+- Persönliche Tagesaufgabe ganz oben **auf** der Pinnwand, im selben Kork wie die Zettel, als Aushang gestaltet. Gilt für **jedes Mitglied einzeln** und für einen Kalendertag: erledigt sie einer, bleibt sie für die anderen offen; am nächsten Tag ist sie für alle wieder da.
+- Erledigt wird sie wie ein Zettel durch **Abreißen** am Eselsohr; danach hängt der **Fetzen**, und **Zurückkleben** löscht die Buchung wieder.
+- Bringt einen **Bonuspunkt** über dem üblichen Wert: „10 Minuten aufräumen“ sind sonst 2 Punkte, als Quest 3. Gebucht als **Quick-Aufgabe** „Daily Quest: <Titel>“ — zählt damit wie jede Erledigung, ohne eigene Tabelle; wer den Eintrag im Verlauf löscht, hat sie ebenfalls wieder offen.
+- Jeden Tag steht ein anderes **Monster** mit eigener kleiner Geschichte darauf, für alle im Haushalt dasselbe; sieben gibt es, je sieben Tage kommt jedes einmal, in zufälliger Folge.
 - Die Quests stehen fest im Code (`lib/dailyQuests.ts`); die erste ist „10 Minuten aufräumen“.
 
 ### Quick-Aufgabe

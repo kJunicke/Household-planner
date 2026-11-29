@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { DAILY_QUESTS, questBookingTitle, questDoneToday } from './dailyQuests'
+import {
+  DAILY_QUESTS,
+  QUEST_MONSTERS,
+  monsterOfDay,
+  questBookingTitle,
+  questDoneToday,
+} from './dailyQuests'
 
 const quest = DAILY_QUESTS[0]!
 const title = questBookingTitle(quest)
@@ -12,9 +18,11 @@ const done = (user_id: string, completed_at: string, bookedTitle = title) => ({
 })
 
 describe('daily quests', () => {
-  it('starts with ten minutes of tidying, worth one bonus point', () => {
+  // Sonst 2 Punkte; als Quest einmal am Tag einer mehr.
+  it('starts with ten minutes of tidying, worth three points with one bonus', () => {
     expect(quest.title).toBe('10 Minuten aufräumen')
-    expect(quest.points).toBe(1)
+    expect(quest.points).toBe(3)
+    expect(quest.bonus).toBe(1)
   })
 
   it('is done for the person who booked it today', () => {
@@ -45,5 +53,40 @@ describe('daily quests', () => {
         now,
       ),
     ).toBe(false)
+  })
+})
+
+const day = (offset: number, hour = 12) => new Date(2026, 10, 29 + offset, hour, 0)
+
+describe('monster of the day', () => {
+  it('has seven monsters, each with its own story', () => {
+    expect(QUEST_MONSTERS).toHaveLength(7)
+    expect(new Set(QUEST_MONSTERS.map((m) => m.id)).size).toBe(7)
+    expect(new Set(QUEST_MONSTERS.map((m) => m.story)).size).toBe(7)
+  })
+
+  it('keeps the same monster all day long', () => {
+    expect(monsterOfDay(day(0, 0)).id).toBe(monsterOfDay(day(0, 23)).id)
+  })
+
+  it('brings a different monster than yesterday, over months', () => {
+    for (let i = 1; i < 400; i++) {
+      expect(monsterOfDay(day(i)).id).not.toBe(monsterOfDay(day(i - 1)).id)
+    }
+  })
+
+  it('shows all seven monsters within two weeks', () => {
+    // Ein Block sind sieben Tage am Stück; irgendwo in vierzehn Tagen liegt einer ganz.
+    const seen = new Set<string>()
+    for (let i = 0; i < 14; i++) seen.add(monsterOfDay(day(i)).id)
+    expect(seen.size).toBe(7)
+  })
+
+  it('does not always run in the same order', () => {
+    const weeks = new Set<string>()
+    for (let w = 0; w < 6; w++) {
+      weeks.add(Array.from({ length: 7 }, (_, i) => monsterOfDay(day(w * 7 + i)).id).join(','))
+    }
+    expect(weeks.size).toBeGreaterThan(1)
   })
 })

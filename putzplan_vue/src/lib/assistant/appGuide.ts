@@ -12,7 +12,7 @@ const APP_GUIDE = `# Anleitung Putzplan
 Unten fünf Seiten: Putzen, Verlauf, Kasse, Listen, Notizen. Oben auf jeder Seite der Wochenziel-Balken (nur Anzeige), der Chat-Knopf (Sprechblase) und rechts das Logo: es öffnet die Einstellungen.
 
 ## Putzen (Pinnwand, Seite „putzen“)
-- Ganz oben die Daily Quest (heute: „10 Minuten aufräumen“): persönlich und für einen Tag, jedes Mitglied erledigt sie für sich mit „Quest erfüllt“ und bekommt einen Bonuspunkt. Sie steht als „Daily Quest: …“ im Verlauf; dort gelöscht, ist sie wieder offen.
+- Ganz oben auf der Wand die Daily Quest („10 Minuten aufräumen“, jeden Tag mit einem anderen Monster): persönlich und für einen Tag, jedes Mitglied erledigt sie für sich durch Abreißen am Eselsohr und bekommt 3 Punkte statt der üblichen 2 (ein Bonuspunkt). Danach hängt der Fetzen unter der Wand; Zurückkleben macht sie wieder offen. Sie steht als „Daily Quest: …“ im Verlauf; dort gelöscht, ist sie ebenfalls wieder offen.
 - Jede Aufgabe hängt als Zettel an der Wand. Das Papier zeigt den Typ (wiederkehrend, täglich, einmalig, Projekt), die Befestigung in der Farbe der zuständigen Person die Zuweisung.
 - Neue Aufgabe: schwebender Knopf mit Lupe und Plus → Suchfeld „Aufgabe suchen oder erstellen…“ → „Aufgabe erstellen“ (Titel, Punkte, Typ, Tage bis zum nächsten Putzen). Gibt es eine gleichnamige Aufgabe schon, wird sie nicht angeboten (Duplikat).
 - Quick-Aufgabe (etwas Erledigtes, das nicht an der Wand hing): im selben Suchfeld „Quick-Aufgabe abschließen“ → Titel, Punkte, Notiz.
