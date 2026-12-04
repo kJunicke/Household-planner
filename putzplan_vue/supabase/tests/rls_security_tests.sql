@@ -2258,6 +2258,227 @@ BEGIN
   RAISE NOTICE 'ok 100: anon erreicht keine Mitbringliste';
 END $$;
 
+-- =================================================================
+-- Mitbringlisten: Gäste
+-- =================================================================
+-- Als A: zwei Listen mit je einer Sache und einem eigenen Anteil, geteilt wird nur die erste.
+SELECT set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+INSERT INTO bring_lists (list_id, household_id, name)
+VALUES ('b1b1b1b1-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Nicht geteilt');
+INSERT INTO bring_things (thing_id, list_id, household_id, name, need) VALUES
+  ('b1b1b1b1-0000-0000-0000-0000000000c1', 'b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Becher', 20),
+  ('b1b1b1b1-0000-0000-0000-0000000000c2', 'b1b1b1b1-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Geheim', 1);
+INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+SELECT t.thing_id, p.participant_id, t.list_id, t.household_id, 1
+FROM bring_things t JOIN bring_participants p USING (list_id)
+WHERE p.user_id = 'a0000000-0000-0000-0000-00000000000a';
+
+DO $$
+DECLARE s guest_shares;
+BEGIN
+  s := create_guest_share('bring_list', 'b1b1b1b1-0000-0000-0000-000000000001');
+  PERFORM set_config('test.bring_share', s.share_id::text, true), set_config('test.bring_secret', s.secret, true);
+  BEGIN
+    PERFORM join_bring_list_as_guest('b1b1b1b1-0000-0000-0000-000000000001', 'Doppelt', '🐸');
+    RAISE EXCEPTION 'FAILED 102: Mitglied trägt sich als Gast ein';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- B teilt keine fremde Liste.
+  PERFORM set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
+  BEGIN
+    PERFORM create_guest_share('bring_list', 'b1b1b1b1-0000-0000-0000-000000000001');
+    RAISE EXCEPTION 'FAILED 102: B teilt eine fremde Mitbringliste';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'share_target_not_found' THEN RAISE EXCEPTION 'FAILED 102: Meldung %', SQLERRM; END IF;
+  END;
+  RAISE NOTICE 'ok 102: Mitglied teilt eine Mitbringliste, nur eine eigene';
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"f2000000-0000-0000-0000-0000000000f2","role":"authenticated","is_anonymous":true}', true);
+
+DO $$
+DECLARE r record; n integer; lists text[]; things text[];
+BEGIN
+  SELECT * INTO r FROM redeem_guest_link(current_setting('test.bring_secret'));
+  SELECT array_agg(name) INTO lists FROM bring_lists;
+  SELECT array_agg(name) INTO things FROM bring_things;
+  SELECT count(*) INTO n FROM bring_shares;
+  IF r.target_kind <> 'bring_list' OR lists IS DISTINCT FROM ARRAY['Grillen']
+     OR things IS DISTINCT FROM ARRAY['Becher'] OR n <> 1
+     OR EXISTS (SELECT 1 FROM bring_participants WHERE list_id <> r.target_id)
+     OR NOT EXISTS (SELECT 1 FROM bring_participants) THEN
+    RAISE EXCEPTION 'FAILED 103: % % % %', r, lists, things, n;
+  END IF;
+  SELECT (SELECT count(*) FROM shopping_lists) + (SELECT count(*) FROM packing_lists)
+       + (SELECT count(*) FROM todo_lists) + (SELECT count(*) FROM pots)
+       + (SELECT count(*) FROM household_members) + (SELECT count(*) FROM guest_shares) INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAILED 103: Gast sieht % Zeilen außerhalb der Liste', n; END IF;
+  RAISE NOTICE 'ok 103: Gastlink öffnet genau diese Mitbringliste';
+END $$;
+
+DO $$
+DECLARE p bring_participants; l uuid := 'b1b1b1b1-0000-0000-0000-000000000001';
+BEGIN
+  p := join_bring_list_as_guest(l, '  Lena ', '🦉');
+  IF p.name <> 'Lena' OR p.symbol <> '🦉' OR p.user_id IS NOT NULL OR p.list_id <> l THEN
+    RAISE EXCEPTION 'FAILED 104: falsch eingetragen: %', p;
+  END IF;
+  PERFORM set_config('test.lena', p.participant_id::text, true);
+  BEGIN
+    PERFORM join_bring_list_as_guest(l, 'LENA', '🐸');
+    RAISE EXCEPTION 'FAILED 104: vergebener Name angenommen';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    PERFORM join_bring_list_as_guest(l, ' ', '🐸');
+    RAISE EXCEPTION 'FAILED 104: leerer Name angenommen';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    PERFORM join_bring_list_as_guest('b1b1b1b1-0000-0000-0000-000000000002', 'Lena', '🐸');
+    RAISE EXCEPTION 'FAILED 104: Gast tritt einer nicht geteilten Liste bei';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'list_not_shared' THEN RAISE EXCEPTION 'FAILED 104: Meldung %', SQLERRM; END IF;
+  END;
+  BEGIN
+    INSERT INTO bring_participants (list_id, household_id, name, symbol)
+    VALUES (l, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Direkt', '🐸');
+    RAISE EXCEPTION 'FAILED 104: Gast trägt Teilnehmer direkt ein';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE NOTICE 'ok 104: Gast trägt sich mit Name und Tier ein, vergebene Namen abgewiesen';
+END $$;
+
+-- An den Einträgen darf der Gast dasselbe wie ein Mitglied, aber nur auf dieser Liste.
+DO $$
+DECLARE t bring_things; n integer; total integer := 0; l uuid := 'b1b1b1b1-0000-0000-0000-000000000001';
+BEGIN
+  SELECT * INTO t FROM add_bring_thing(l, 'Wegwerfgrill', 1, true);
+  UPDATE bring_things SET name = 'Grill', need = 2, note = 'mit Kohle' WHERE thing_id = t.thing_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAILED 105: Gast ändert keine Sache'; END IF;
+  DELETE FROM bring_things WHERE thing_id = t.thing_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAILED 105: Gast löscht keine Sache'; END IF;
+  FOR n IN 1..2 LOOP
+    INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+    VALUES ('b1b1b1b1-0000-0000-0000-0000000000c1', current_setting('test.lena')::uuid, l,
+            'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', n)
+    ON CONFLICT (thing_id, participant_id) DO UPDATE SET count = excluded.count;
+  END LOOP;
+
+  UPDATE bring_things SET need = 99 WHERE list_id <> l; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  UPDATE bring_shares SET count = 99 WHERE list_id <> l; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM bring_things WHERE list_id <> l; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  SELECT count(*) INTO n FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000002', 'Fremdes', 1, true);
+  total := total + n;
+  UPDATE bring_lists SET name = 'gekapert'; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM bring_lists; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  IF total <> 0 THEN RAISE EXCEPTION 'FAILED 105: Gast schreibt % fremde Zeilen', total; END IF;
+  BEGIN
+    UPDATE bring_things SET list_id = 'b1b1b1b1-0000-0000-0000-000000000002';
+    RAISE EXCEPTION 'FAILED 105: Gast verschiebt eine Sache auf eine andere Liste';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO bring_things (list_id, household_id, name)
+    VALUES ('b1b1b1b1-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Fremdes');
+    RAISE EXCEPTION 'FAILED 105: Gast schreibt auf eine andere Liste';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO bring_lists (household_id, name) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Neu');
+    RAISE EXCEPTION 'FAILED 105: Gast legt eine Liste an';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM renew_guest_share(current_setting('test.bring_share')::uuid);
+    RAISE EXCEPTION 'FAILED 105: Gast erneuert den Link';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE NOTICE 'ok 105: Gast schreibt Sachen und Anteile, nur auf der geteilten Liste';
+END $$;
+
+-- Zweiter Browser: eine neue anonyme Sitzung findet den Teilnehmer samt Anteil und schreibt ihn weiter.
+SELECT set_config('role', 'postgres', true);
+INSERT INTO auth.users (id, is_anonymous) VALUES ('f3000000-0000-0000-0000-0000000000f3', true);
+SELECT set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', '{"sub":"f3000000-0000-0000-0000-0000000000f3","role":"authenticated","is_anonymous":true}', true);
+
+DO $$
+DECLARE n integer;
+BEGIN
+  PERFORM redeem_guest_link(current_setting('test.bring_secret'));
+  UPDATE bring_shares s SET count = s.count + 1 FROM bring_participants p
+  WHERE p.participant_id = s.participant_id AND p.name = 'Lena' AND s.count = 2;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAILED 106: % Anteile wiedergefunden', n; END IF;
+  RAISE NOTICE 'ok 106: Gast findet auf einem zweiten Browser seinen Teil wieder';
+END $$;
+
+-- Erneuern und Beenden sperren beide Sitzungen aus: nichts lesen, nichts schreiben.
+CREATE FUNCTION pg_temp.expect_no_bring_access(p_case text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE n integer;
+BEGIN
+  SELECT (SELECT count(*) FROM bring_lists) + (SELECT count(*) FROM bring_participants)
+       + (SELECT count(*) FROM bring_things) + (SELECT count(*) FROM bring_shares)
+       + (SELECT count(*) FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', 'Zu spät', 1, true)) INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAILED %: Gast erreicht noch % Zeilen', p_case, n; END IF;
+  BEGIN
+    INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+    VALUES ('b1b1b1b1-0000-0000-0000-0000000000c1', current_setting('test.lena')::uuid,
+            'b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 9)
+    ON CONFLICT (thing_id, participant_id) DO UPDATE SET count = 9;
+    RAISE EXCEPTION 'FAILED %: Gast schreibt noch Anteile', p_case;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM join_bring_list_as_guest('b1b1b1b1-0000-0000-0000-000000000001', 'Wieder da', '🐸');
+    RAISE EXCEPTION 'FAILED %: Gast trägt sich noch ein', p_case;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'list_not_shared' THEN RAISE EXCEPTION 'FAILED %: Meldung %', p_case, SQLERRM; END IF;
+  END;
+  BEGIN
+    PERFORM redeem_guest_link(current_setting('test.bring_secret'));
+    RAISE EXCEPTION 'FAILED %: alter Link gilt noch', p_case;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'invalid_guest_link' THEN RAISE EXCEPTION 'FAILED %: Meldung %', p_case, SQLERRM; END IF;
+  END;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+SELECT set_config('test.bring_new_secret', (renew_guest_share(current_setting('test.bring_share')::uuid)).secret, true);
+SELECT set_config('request.jwt.claims', '{"sub":"f2000000-0000-0000-0000-0000000000f2","role":"authenticated","is_anonymous":true}', true);
+SELECT pg_temp.expect_no_bring_access('107');
+SELECT set_config('request.jwt.claims', '{"sub":"f3000000-0000-0000-0000-0000000000f3","role":"authenticated","is_anonymous":true}', true);
+SELECT pg_temp.expect_no_bring_access('107');
+
+DO $$
+BEGIN
+  PERFORM set_config('test.bring_secret', current_setting('test.bring_new_secret'), true);
+  PERFORM redeem_guest_link(current_setting('test.bring_secret'));
+  IF NOT EXISTS (SELECT 1 FROM bring_things) THEN RAISE EXCEPTION 'FAILED 107: neuer Link öffnet nichts'; END IF;
+  RAISE NOTICE 'ok 107: nach Erneuern gilt nur der neue Link';
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+SELECT end_guest_share(current_setting('test.bring_share')::uuid);
+SELECT set_config('request.jwt.claims', '{"sub":"f3000000-0000-0000-0000-0000000000f3","role":"authenticated","is_anonymous":true}', true);
+SELECT pg_temp.expect_no_bring_access('108');
+DO $$ BEGIN RAISE NOTICE 'ok 108: nach Beenden liest und schreibt der Gast nichts'; END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM create_guest_share('bring_list', 'b1b1b1b1-0000-0000-0000-000000000001');
+  DELETE FROM bring_lists WHERE list_id = 'b1b1b1b1-0000-0000-0000-000000000001';
+  IF EXISTS (SELECT 1 FROM guest_shares WHERE target_kind = 'bring_list') THEN
+    RAISE EXCEPTION 'FAILED 109: Freigabe überlebt die gelöschte Liste';
+  END IF;
+  RAISE NOTICE 'ok 109: Mitbringliste gelöscht → Freigabe weg';
+END $$;
+
 RESET ROLE;
 
 ROLLBACK;
