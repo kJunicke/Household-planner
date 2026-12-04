@@ -36,6 +36,17 @@ export function withCount(
   return { count: next, got: !!share?.got && next <= share.count }
 }
 
+/** „Mein Einkauf“: die Sachen, von denen man selbst etwas mitbringt, je mit dem eigenen Anteil. */
+export function myShopping<T, S extends { count: number }>(
+  things: readonly T[],
+  myShare: (thing: T) => S | undefined,
+): { thing: T; share: S }[] {
+  return things.flatMap((thing) => {
+    const share = myShare(thing)
+    return share && share.count > 0 ? [{ thing, share }] : []
+  })
+}
+
 /** Neueste zuerst: was man gerade hinzugefügt hat, steht direkt unter der Eingabe. */
 export function sortThings<T extends { thing_id: string; created_at: string }>(
   things: readonly T[],
