@@ -36,10 +36,17 @@ type Input = Record<string, unknown>
 
 const pageOf = (listId: string): AssistantPage => ({ area: 'bring', listId })
 
-const unknownList = (listId: string): ToolOutcome => ({
-  result: `Unbekannte list_id ${listId} (keine Mitbringliste)`,
-  isError: true,
-})
+/** Führt ein Werkzeug auf der Liste aus, die der Aufruf nennt. */
+async function onList(
+  stores: Stores,
+  input: Input,
+  run: (stores: Stores, list: BringList, input: Input) => ToolOutcome | Promise<ToolOutcome>,
+): Promise<ToolOutcome> {
+  const listId = String(input.list_id ?? '')
+  const list = stores.bring.lists.find((l) => l.list_id === listId)
+  if (list) return run(stores, list, input)
+  return { result: `Unbekannte list_id ${listId} (keine Mitbringliste)`, isError: true }
+}
 
 const objects = (value: unknown) => (Array.isArray(value) ? (value as Input[]) : [])
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : undefined)
@@ -107,10 +114,8 @@ async function changeMyShare(
   return { ok, line, undo: () => store.updateMyShare(thing, before) }
 }
 
-function readList({ bring }: Stores, input: Input): ToolOutcome {
-  const listId = String(input.list_id ?? '')
-  const list = bring.lists.find((l) => l.list_id === listId)
-  if (!list) return unknownList(listId)
+function readList({ bring }: Stores, list: BringList): ToolOutcome {
+  const listId = list.list_id
   const rows = bring.thingsOf(listId).map((thing) => {
     const shares = bring.sharesOf(thing).filter((s) => s.count > 0)
     const { total, complete } = coverage(thing, shares)
@@ -145,12 +150,8 @@ function readList({ bring }: Stores, input: Input): ToolOutcome {
   }
 }
 
-async function addThings(stores: Stores, input: Input): Promise<ToolOutcome> {
-  const { bring } = stores
-  const listId = String(input.list_id ?? '')
-  const list = bring.lists.find((l) => l.list_id === listId)
-  if (!list) return unknownList(listId)
-
+async function addThings({ bring }: Stores, list: BringList, input: Input): Promise<ToolOutcome> {
+  const listId = list.list_id
   const report = createReport()
   for (const raw of objects(input.things)) {
     const name = textOf(raw.name)
@@ -208,17 +209,18 @@ function findThing({ bring }: Stores, thingId: string) {
   return null
 }
 
-const unknownThing = (thingId: string) => `unbekannte thing_id ${thingId}`
+/** Wie `findThing`; eine unbekannte ID nennt der Bericht. */
+function findOrHint(stores: Stores, id: unknown, report: ReturnType<typeof createReport>) {
+  const found = findThing(stores, String(id ?? ''))
+  if (!found) report.hint(`unbekannte thing_id ${id}`)
+  return found
+}
 
 async function setMyShares(stores: Stores, input: Input): Promise<ToolOutcome> {
   const report = createReport()
   for (const raw of objects(input.things)) {
-    const id = String(raw.thing_id ?? '')
-    const found = findThing(stores, id)
-    if (!found) {
-      report.hint(unknownThing(id))
-      continue
-    }
+    const found = findOrHint(stores, raw.thing_id, report)
+    if (!found) continue
     const { list, thing } = found
     const mine = stores.bring.myShare(thing)
     const count = Number(raw.count ?? mine?.count ?? 0)
@@ -245,11 +247,8 @@ async function checkMyThings(stores: Stores, input: Input): Promise<ToolOutcome>
   const got = input.got !== false
   const report = createReport()
   for (const id of idsOf(input)) {
-    const found = findThing(stores, id)
-    if (!found) {
-      report.hint(unknownThing(id))
-      continue
-    }
+    const found = findOrHint(stores, id, report)
+    if (!found) continue
     const { list, thing } = found
     const mine = bring.myShare(thing)
     if (!mine?.count) {
@@ -271,12 +270,8 @@ async function updateThings(stores: Stores, input: Input): Promise<ToolOutcome> 
   const { bring } = stores
   const report = createReport()
   for (const raw of objects(input.things)) {
-    const id = String(raw.thing_id ?? '')
-    const found = findThing(stores, id)
-    if (!found) {
-      report.hint(unknownThing(id))
-      continue
-    }
+    const found = findOrHint(stores, raw.thing_id, report)
+    if (!found) continue
     const { list, thing } = found
     const { name, need, note } = thing
     const patch = {
@@ -343,10 +338,9 @@ async function deleteThings(stores: Stores, input: Input): Promise<ToolOutcome> 
   }
 }
 
-async function deleteList(stores: Stores, input: Input): Promise<ToolOutcome> {
+async function deleteList(stores: Stores, list: BringList): Promise<ToolOutcome> {
   const { bring } = stores
-  const listId = String(input.list_id ?? '')
-  if (!bring.lists.some((l) => l.list_id === listId)) return unknownList(listId)
+  const listId = list.list_id
   // Der Stand von jetzt, zum Zurückholen.
   const snapshot = bring.snapshot(listId)
   const things = snapshot.things.length
@@ -395,6 +389,10 @@ const ONLY_SELF =
   'Werkzeug und ohne nach der Liste zu fragen: Sam trägt das selbst auf der Mitbringliste ein. ' +
   'Setz die Sache dann auch nicht als fehlend oder mit einer Notiz darauf und biete das nicht an.'
 
+const LIST_ID = {
+  type: 'string',
+  description: 'ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach.',
+}
 const THING_ID = { type: 'string', description: 'ID aus read_bring_list' }
 const THING_IDS = {
   type: 'array',
@@ -412,15 +410,11 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     input_schema: {
       type: 'object',
       properties: {
-        list_id: {
-          type: 'string',
-          description:
-            'ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach.',
-        },
+        list_id: LIST_ID,
       },
       required: ['list_id'],
     },
-    execute: async (input) => readList(stores, input),
+    execute: (input) => onList(stores, input, readList),
   },
   {
     name: 'add_bring_things',
@@ -433,11 +427,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     input_schema: {
       type: 'object',
       properties: {
-        list_id: {
-          type: 'string',
-          description:
-            'ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach.',
-        },
+        list_id: LIST_ID,
         things: {
           type: 'array',
           items: {
@@ -458,7 +448,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
       },
       required: ['list_id', 'things'],
     },
-    execute: (input) => addThings(stores, input),
+    execute: (input) => onList(stores, input, addThings),
   },
   {
     name: 'set_my_bring_share',
@@ -555,10 +545,10 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     input_schema: {
       type: 'object',
       properties: {
-        list_id: { type: 'string', description: 'ID der Mitbringliste aus der Übersicht' },
+        list_id: LIST_ID,
       },
       required: ['list_id'],
     },
-    execute: (input) => deleteList(stores, input),
+    execute: (input) => onList(stores, input, deleteList),
   },
 ]
