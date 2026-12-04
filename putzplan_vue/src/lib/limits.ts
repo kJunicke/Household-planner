@@ -15,3 +15,7 @@ export const POT_AMOUNT_MAX_CENTS = 99999999
 /** Topfname und Teilnehmername, CHECKs der Migration 20261120110224. */
 export const POT_NAME_MAX_LENGTH = 100
 export const POT_PARTICIPANT_NAME_MAX_LENGTH = 50
+/** Mitbringlisten, CHECKs der Migration 20261204120000. */
+export const BRING_LIST_NAME_MAX_LENGTH = 100
+export const BRING_THING_NAME_MAX_LENGTH = 200
+export const BRING_COUNT_MAX = 9999

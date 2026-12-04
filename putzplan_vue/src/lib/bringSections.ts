@@ -1,0 +1,59 @@
+import { ref } from 'vue'
+
+interface SectionThing {
+  id: string
+  total: number
+  need: number
+  complete: boolean
+}
+
+/**
+ * In welchem Abschnitt einer Mitbringliste eine Sache steht: oben („Fehlt
+ * noch“) oder unten („Vollständig“). Sie wechselt erst, wenn sich an ihren
+ * Mengen eine Weile nichts getan hat, egal durch wen. Sonst rutschte die Zeile
+ * beim schnellen Tippen weg und der nächste Tipp träfe die Sache darunter.
+ */
+export function createBringSections(delayMs = 2500) {
+  const down = ref(new Set<string>())
+  const known = new Map<string, SectionThing>()
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  const place = (id: string) => {
+    timers.delete(id)
+    if (known.get(id)?.complete) down.value.add(id)
+    else down.value.delete(id)
+  }
+
+  const close = () => {
+    timers.forEach((timer) => clearTimeout(timer))
+    timers.clear()
+    known.clear()
+    down.value.clear()
+  }
+
+  return {
+    isDown: (id: string) => down.value.has(id),
+    /** Eine Liste wird aufgeschlagen: alles steht sofort an seinem Platz. */
+    open(things: readonly SectionThing[]) {
+      close()
+      for (const thing of things) {
+        known.set(thing.id, thing)
+        place(thing.id)
+      }
+    },
+    /** Neuer Stand der aufgeschlagenen Liste. */
+    update(things: readonly SectionThing[]) {
+      for (const thing of things) {
+        const before = known.get(thing.id)
+        known.set(thing.id, thing)
+        if (before && before.total === thing.total && before.need === thing.need) continue
+        clearTimeout(timers.get(thing.id))
+        timers.set(
+          thing.id,
+          setTimeout(() => place(thing.id), delayMs),
+        )
+      }
+    },
+    close,
+  }
+}

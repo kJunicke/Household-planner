@@ -2054,6 +2054,194 @@ BEGIN
   RAISE NOTICE 'ok 91: neue Teilnehmer beginnen ohne Austritt';
 END $$;
 
+-- =================================================================
+-- Mitbringlisten
+-- =================================================================
+-- Als A: Liste anlegen. Beide Mitglieder sind sofort Teilnehmer.
+INSERT INTO bring_lists (list_id, household_id, name)
+VALUES ('b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Grillen');
+
+DO $$
+DECLARE n integer; animals integer; mine integer;
+BEGIN
+  SELECT count(*), count(DISTINCT symbol),
+         count(*) FILTER (WHERE user_id IN ('a0000000-0000-0000-0000-00000000000a', 'a2000000-0000-0000-0000-0000000000a2'))
+  INTO n, animals, mine
+  FROM bring_participants WHERE list_id = 'b1b1b1b1-0000-0000-0000-000000000001';
+  IF mine <> 2 OR n <> animals THEN
+    RAISE EXCEPTION 'FAILED 92: % Teilnehmer, % Tiere, A und A2: %', n, animals, mine;
+  END IF;
+  RAISE NOTICE 'ok 92: Mitglieder sind von selbst Teilnehmer, jedes mit eigenem Tier';
+END $$;
+
+-- Gleicher Name, gleiche Sache: „Fehlt noch“ erhöht die gebrauchte Menge, „Bring ich mit“ nicht.
+DO $$
+DECLARE t1 bring_things; t2 bring_things; t3 bring_things;
+BEGIN
+  SELECT * INTO t1 FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', 'Becher', 12, true);
+  SELECT * INTO t2 FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', ' becher ', 8, true);
+  SELECT * INTO t3 FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', 'BECHER', 5, false);
+  IF t1.thing_id <> t2.thing_id OR t2.need <> 20 OR t3.thing_id <> t1.thing_id OR t3.need <> 20 THEN
+    RAISE EXCEPTION 'FAILED 93: % % %', t1, t2, t3;
+  END IF;
+  RAISE NOTICE 'ok 93: gleicher Name landet bei derselben Sache';
+END $$;
+
+-- A und A2 tragen sich bei derselben Sache ein: beide Anteile stehen da.
+INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+SELECT t.thing_id, p.participant_id, t.list_id, t.household_id, 8
+FROM bring_things t JOIN bring_participants p USING (list_id)
+WHERE t.name = 'Becher' AND p.user_id = 'a0000000-0000-0000-0000-00000000000a';
+
+SELECT set_config('request.jwt.claims', '{"sub":"a2000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
+INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+SELECT t.thing_id, p.participant_id, t.list_id, t.household_id, 4
+FROM bring_things t JOIN bring_participants p USING (list_id)
+WHERE t.name = 'Becher' AND p.user_id = 'a2000000-0000-0000-0000-0000000000a2';
+
+DO $$
+DECLARE c integer[];
+BEGIN
+  SELECT array_agg(count ORDER BY count) INTO c FROM bring_shares
+  WHERE list_id = 'b1b1b1b1-0000-0000-0000-000000000001';
+  IF c IS DISTINCT FROM ARRAY[4, 8] THEN RAISE EXCEPTION 'FAILED 94: Anteile %', c; END IF;
+  RAISE NOTICE 'ok 94: zwei Mitglieder tragen sich bei derselben Sache ein';
+END $$;
+
+-- Als B (anderer Haushalt): nichts lesen, nichts schreiben. Die Kennungen
+-- kennt er hier, sonst bewiese „nicht gefunden“ nichts.
+SELECT set_config('role', 'postgres', true);
+SELECT set_config('test.thing', (SELECT thing_id::text FROM bring_things WHERE name = 'Becher'), true),
+       set_config('test.participant', (SELECT participant_id::text FROM bring_participants
+         WHERE user_id = 'a0000000-0000-0000-0000-00000000000a' AND list_id = 'b1b1b1b1-0000-0000-0000-000000000001'), true);
+SELECT set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', '{"sub":"b0000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
+
+DO $$
+DECLARE n integer;
+BEGIN
+  SELECT (SELECT count(*) FROM bring_lists) + (SELECT count(*) FROM bring_participants)
+       + (SELECT count(*) FROM bring_things) + (SELECT count(*) FROM bring_shares) INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAILED 95: B liest % Zeilen fremder Mitbringlisten', n; END IF;
+  RAISE NOTICE 'ok 95: fremder Haushalt liest keine Mitbringliste';
+END $$;
+
+DO $$
+DECLARE n integer; total integer := 0; h text;
+BEGIN
+  UPDATE bring_lists SET name = 'gekapert'; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  UPDATE bring_things SET need = 1; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  UPDATE bring_shares SET count = 0; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM bring_shares; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM bring_things; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM bring_lists; GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  SELECT count(*) INTO n FROM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', 'Fremdes', 1, true);
+  total := total + n;
+  IF total <> 0 THEN RAISE EXCEPTION 'FAILED 96: B schreibt % Zeilen', total; END IF;
+
+  -- Mit dem Haushalt von A scheitert es an RLS, mit dem eigenen am Fremdschlüssel.
+  FOREACH h IN ARRAY ARRAY['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'] LOOP
+    BEGIN
+      INSERT INTO bring_things (list_id, household_id, name)
+      VALUES ('b1b1b1b1-0000-0000-0000-000000000001', h::uuid, 'Eingeschmuggelt');
+      RAISE EXCEPTION 'FAILED 96: B legt eine Sache auf einer fremden Liste an (%)', h;
+    EXCEPTION WHEN insufficient_privilege OR foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+      INSERT INTO bring_shares (thing_id, participant_id, list_id, household_id, count)
+      VALUES (current_setting('test.thing')::uuid, current_setting('test.participant')::uuid,
+              'b1b1b1b1-0000-0000-0000-000000000001', h::uuid, 99)
+      ON CONFLICT (thing_id, participant_id) DO UPDATE SET count = 99;
+      RAISE EXCEPTION 'FAILED 96: B schreibt einen fremden Anteil (%)', h;
+    EXCEPTION WHEN insufficient_privilege OR foreign_key_violation THEN NULL;
+    END;
+  END LOOP;
+  BEGIN
+    INSERT INTO bring_lists (household_id, name) VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Eingeschmuggelt');
+    RAISE EXCEPTION 'FAILED 96: B legt eine Liste im fremden Haushalt an';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO bring_participants (list_id, household_id, name, symbol)
+    VALUES ('b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'B', 'x');
+    RAISE EXCEPTION 'FAILED 96: B trägt sich als Teilnehmer ein';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF EXISTS (SELECT 1 FROM join_bring_lists()) THEN
+    RAISE EXCEPTION 'FAILED 96: B tritt fremden Listen bei';
+  END IF;
+  RAISE NOTICE 'ok 96: fremder Haushalt schreibt auf keine Mitbringliste';
+END $$;
+
+-- Nach B stehen die Daten von A unverändert da.
+SELECT set_config('role', 'postgres', true);
+DO $$
+DECLARE c integer[]; v_need integer;
+BEGIN
+  SELECT array_agg(count ORDER BY count) INTO c FROM bring_shares;
+  SELECT need INTO v_need FROM bring_things;
+  IF c IS DISTINCT FROM ARRAY[4, 8] OR v_need <> 20 THEN
+    RAISE EXCEPTION 'FAILED 97: Anteile %, gebraucht %', c, v_need;
+  END IF;
+  RAISE NOTICE 'ok 97: Mitbringliste nach fremden Zugriffen unverändert';
+END $$;
+
+-- Einen Namen, den schon ein Gast trägt, bekommt ein neues Mitglied mit Nummer.
+INSERT INTO bring_participants (list_id, household_id, name, symbol)
+VALUES ('b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Grete', '🐢');
+
+-- Wer später in den Haushalt kommt, wird über join_bring_lists Teilnehmer.
+INSERT INTO auth.users (id, email) VALUES ('f1000000-0000-0000-0000-0000000000f1', 'f1@test.invalid');
+INSERT INTO household_members (user_id, household_id, display_name, user_color)
+VALUES ('f1000000-0000-0000-0000-0000000000f1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'grete', '#4A90E2');
+SELECT set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', '{"sub":"f1000000-0000-0000-0000-0000000000f1","role":"authenticated"}', true);
+
+DO $$
+DECLARE p bring_participants; n integer;
+BEGIN
+  PERFORM join_bring_lists();
+  SELECT * INTO p FROM join_bring_lists();
+  SELECT count(*) INTO n FROM bring_participants WHERE user_id = 'f1000000-0000-0000-0000-0000000000f1';
+  IF n <> 1 OR p.name <> 'grete 2' THEN RAISE EXCEPTION 'FAILED 98: % Zeilen, Name %', n, p.name; END IF;
+  RAISE NOTICE 'ok 98: späteres Mitglied wird einmal Teilnehmer, vergebener Name bekommt eine Nummer';
+END $$;
+
+-- Anonyme Sitzung ohne Gastlink und anon: nichts.
+SELECT set_config('role', 'postgres', true);
+INSERT INTO auth.users (id, is_anonymous) VALUES ('f2000000-0000-0000-0000-0000000000f2', true);
+SELECT set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', '{"sub":"f2000000-0000-0000-0000-0000000000f2","role":"authenticated","is_anonymous":true}', true);
+
+DO $$
+DECLARE n integer;
+BEGIN
+  SELECT (SELECT count(*) FROM bring_lists) + (SELECT count(*) FROM bring_things) INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAILED 99: Gast ohne Link liest % Zeilen', n; END IF;
+  BEGIN
+    PERFORM join_bring_lists();
+    RAISE EXCEPTION 'FAILED 99: Gast tritt Listen als Mitglied bei';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE NOTICE 'ok 99: Gast ohne Link erreicht keine Mitbringliste';
+END $$;
+
+SELECT set_config('role', 'anon', true), set_config('request.jwt.claims', '{"role":"anon"}', true);
+DO $$
+BEGIN
+  BEGIN
+    PERFORM 1 FROM bring_lists;
+    RAISE EXCEPTION 'FAILED 100: anon liest Mitbringlisten';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM add_bring_thing('b1b1b1b1-0000-0000-0000-000000000001', 'x', 1, true);
+    RAISE EXCEPTION 'FAILED 100: anon legt Sachen an';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE NOTICE 'ok 100: anon erreicht keine Mitbringliste';
+END $$;
+
 RESET ROLE;
 
 ROLLBACK;
