@@ -14,6 +14,7 @@ const KIND_LABELS: Record<GuestShareKind, { icon: string; label: string }> = {
   shopping_list: { icon: 'bi-cart3', label: 'Einkauf' },
   packing_list: { icon: 'bi-bag-check', label: 'Packliste' },
   todo_list: { icon: 'bi-check2-square', label: 'To-do' },
+  bring_list: { icon: 'bi-basket', label: 'Mitbringliste' },
   pot: { icon: 'bi-wallet2', label: 'Topf' },
 }
 

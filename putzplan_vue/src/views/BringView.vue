@@ -16,12 +16,20 @@ import { coverage } from '@/lib/bringRules'
 import { createBringSections } from '@/lib/bringSections'
 import { BRING_LIST_NAME_MAX_LENGTH } from '@/lib/limits'
 import { useBringStore } from '@/stores/bringStore'
+import { useGuestShareStore } from '@/stores/guestShareStore'
 import type { BringList } from '@/types/Bring'
 
+/** `guest`: Gastansicht, nur die geteilte Liste und ohne sie zu verwalten. */
+const props = defineProps<{ guest?: boolean }>()
+
 const store = useBringStore()
+const guestShareStore = useGuestShareStore()
 
 // --- Sachen -------------------------------------------------------------------
 const listId = computed(() => store.currentList?.list_id ?? '')
+const shownLists = computed(() =>
+  store.lists.filter((l) => !props.guest || l.list_id === listId.value),
+)
 const rows = computed(() =>
   store.thingsOf(listId.value).map((thing) => {
     const shares = store.sharesOf(thing)
@@ -108,13 +116,19 @@ const deleteList = async (id: string) => {
           <div class="list-chip-bar">
             <div class="list-chip-container">
               <button
-                v-for="list in store.lists"
+                v-for="list in shownLists"
                 :key="list.list_id"
                 :class="['list-chip', list.list_id === listId && 'active', flashed(list.list_id)]"
                 @click="store.openList(list.list_id)"
               >
+                <i
+                  v-if="!guest && guestShareStore.shareFor('bring_list', list.list_id)"
+                  class="bi bi-link-45deg chip-shared"
+                  title="Per Gastlink geteilt"
+                ></i>
                 <span>{{ list.name }}</span>
                 <button
+                  v-if="!guest"
                   class="chip-edit-btn"
                   :title="`'${list.name}' bearbeiten`"
                   @click.stop="editingList = list"
@@ -123,6 +137,7 @@ const deleteList = async (id: string) => {
                 </button>
               </button>
               <button
+                v-if="!guest"
                 class="list-chip add-chip"
                 title="Neue Mitbringliste erstellen"
                 @click="openCreate"
@@ -189,6 +204,7 @@ const deleteList = async (id: string) => {
   <ListEditModal
     v-if="editingList"
     :list="editingList"
+    share-kind="bring_list"
     @rename="renameList"
     @delete="deleteList"
     @close="editingList = null"
@@ -246,6 +262,11 @@ const deleteList = async (id: string) => {
   align-items: center;
   font-size: 0.875rem;
   white-space: nowrap;
+}
+.chip-shared {
+  margin-right: 2px;
+  font-size: 0.8rem;
+  opacity: 0.7;
 }
 .chip-edit-btn {
   display: flex;

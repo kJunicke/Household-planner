@@ -212,7 +212,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Auf ihr stehen **Sachen**, jede mit der gebrauchten Menge. Ein **Anteil** ist, was ein Teilnehmer von einer Sache mitbringt; mehrere teilen sich eine Sache.
 - **Vollständig** ist eine Sache, wenn die Anteile zusammen die gebrauchte Menge erreichen.
 - Gleicher Name, gleiche Sache (Groß-/Kleinschreibung egal): wer sie noch einmal hinzufügt, erhöht die Menge.
-- **Teilnehmer** haben einen Namen und ein Tier; Haushaltsmitglieder sind von selbst dabei.
+- **Teilnehmer** haben einen Namen und ein Tier; Haushaltsmitglieder sind von selbst dabei, Gäste wählen beides beim ersten Öffnen des **Gastlinks**.
 - **Mein Einkauf** ist der eigene Teil der Liste zum Abhaken. Die Häkchen sieht nur die Person selbst; wer mehr übernimmt, hat die Sache wieder offen.
 - Zu vermeiden: *Einkaufsliste* (dort steht nicht, wer etwas übernimmt), *Packliste* (dort packt der Haushalt für sich).
 
@@ -225,7 +225,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Mensch ohne Haushaltsmitgliedschaft, der über einen **Gastlink** mitarbeitet.
 - Sagt selbst, wer er ist: der Browser merkt es sich; hat er es vergessen, wählt man sich beim Öffnen des Links neu aus. **Vertrauensbasis** — niemand prüft, ob die Wahl stimmt.
 - Sieht nur, was sein Link öffnet, nie etwas anderes vom Haushalt.
-- Gefragt, wer er ist, wird er nur in einem **Topf** — dort hängt Geld an einer Person. Auf einer Liste hakt er ab und trägt ein, ohne Namen.
+- Gefragt, wer er ist, wird er im **Topf** und auf der **Mitbringliste** (dort mit Tier): da hängt etwas an einer Person. Auf den anderen Listen hakt er ab und trägt ein, ohne Namen.
 - Arbeitet nur mit Netz; eine Offline-Warteschlange gibt es für Gäste nicht (sie hat keinen **Besitzer**).
 
 ### Wochenziel
