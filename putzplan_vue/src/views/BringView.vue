@@ -5,6 +5,8 @@
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import BringAddBar from '@/components/BringAddBar.vue'
+import BringMyShopping from '@/components/BringMyShopping.vue'
+import BringThingModal from '@/components/BringThingModal.vue'
 import BringThingRow from '@/components/BringThingRow.vue'
 import ListEditModal from '@/components/ListEditModal.vue'
 import LongSheet from '@/components/LongSheet.vue'
@@ -47,6 +49,17 @@ watch(
   { immediate: true },
 )
 onUnmounted(sections.close)
+
+/** Die Sache im offenen Fenster. Verschwindet sie von der Liste, schließt es. */
+const opened = ref<{ id: string; note: boolean } | null>(null)
+const openedThing = computed(() => rows.value.find((r) => r.id === opened.value?.id)?.thing)
+watch(
+  () => openedThing.value?.thing_id ?? null,
+  (id) => {
+    sections.hold(id)
+    if (!id) opened.value = null
+  },
+)
 
 /** Überschriften und Zeilen in einer Reihe: so gleitet eine Zeile in den anderen Abschnitt. */
 const entries = computed(() =>
@@ -150,11 +163,13 @@ const deleteList = async (id: string) => {
             <BringThingRow
               v-if="entry.row"
               :name="entry.row.thing.name"
+              :note="entry.row.thing.note"
               :need="entry.row.need"
               :total="entry.row.total"
               :complete="entry.row.complete"
               :shares="entry.row.shares"
               @bump="(by) => store.bumpMyCount(entry.row.thing, by)"
+              @open="(note) => (opened = { id: entry.row.id, note })"
             />
             <div v-else class="section-heading">
               {{ entry.id }} <span>{{ entry.count }}</span>
@@ -170,6 +185,15 @@ const deleteList = async (id: string) => {
       </div>
     </div>
   </div>
+
+  <BringMyShopping v-if="store.currentList" :key="listId" :list-id="listId" />
+
+  <BringThingModal
+    v-if="opened && openedThing"
+    :thing="openedThing"
+    :focus-note="opened.note"
+    @close="opened = null"
+  />
 
   <ListEditModal
     v-if="editingList"

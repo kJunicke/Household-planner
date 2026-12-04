@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { coverage, sameThing, sortThings, withCount } from './bringRules'
+import { coverage, myShopping, sameThing, sortThings, withCount } from './bringRules'
 
 describe('coverage', () => {
   const pledges = (...counts: number[]) => counts.map((count) => ({ count }))
@@ -49,6 +49,20 @@ describe('withCount', () => {
     expect(withCount(undefined, 2.6).count).toBe(3)
     expect(withCount(undefined, NaN).count).toBe(0)
     expect(withCount(undefined, 123456).count).toBe(9999)
+  })
+})
+
+describe('myShopping', () => {
+  const shares = new Map([
+    ['Salat', { count: 1, got: true }],
+    ['Becher', { count: 20, got: false }],
+    ['Kuchen', { count: 0, got: false }],
+  ])
+  const names = (...things: string[]) =>
+    myShopping(things, (name) => shares.get(name)).map((item) => item.thing)
+
+  it('zeigt nur, was man selbst mitbringt, auch Abgehaktes, in der Reihenfolge der Liste', () => {
+    expect(names('Brot', 'Salat', 'Kuchen', 'Becher')).toEqual(['Salat', 'Becher'])
   })
 })
 

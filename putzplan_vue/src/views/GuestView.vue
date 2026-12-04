@@ -259,6 +259,8 @@ onUnmounted(() => {
 <style scoped>
 .guest-page {
   min-height: 100vh;
+  /* Hier gibt es keine Navigationsleiste, auf der „Mein Einkauf“ säße. */
+  --bring-slider-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .guest-header {
