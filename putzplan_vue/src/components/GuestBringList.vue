@@ -18,8 +18,12 @@ const props = defineProps<{ listId: string }>()
 const store = useBringStore()
 store.currentListId = props.listId
 // Ein zweiter Gastlink desselben Haushalts: was er öffnet, fehlt noch im Store.
-onMounted(() => {
-  if (store.loaded) void store.load()
+// Bis es nachgeladen ist, gilt die Liste nicht als gelöscht.
+const reloading = ref(store.loaded)
+onMounted(async () => {
+  if (!reloading.value) return
+  await store.load()
+  reloading.value = false
 })
 
 const list = computed(() => store.lists.find((l) => l.list_id === props.listId))
@@ -75,7 +79,7 @@ const join = async () => {
 </script>
 
 <template>
-  <div v-if="!store.loaded" class="guest-note">
+  <div v-if="!store.loaded || (reloading && !list)" class="guest-note">
     <span class="spinner-border spinner-border-sm me-2"></span> Lädt…
   </div>
 

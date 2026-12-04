@@ -910,6 +910,7 @@ export const usePotStore = defineStore('pot', () => {
   return {
     pots,
     loaded,
+    load,
     householdPot,
     participantsOf,
     currentParticipantsOf,

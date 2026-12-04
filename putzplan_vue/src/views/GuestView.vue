@@ -222,7 +222,7 @@ onUnmounted(() => {
         <PackingView v-else-if="kind === 'packing_list'" guest />
         <TodoView v-else-if="kind === 'todo_list'" guest />
         <GuestBringList v-else-if="kind === 'bring_list'" :key="targetId" :list-id="targetId" />
-        <GuestPot v-else :pot-id="targetId" />
+        <GuestPot v-else :key="targetId" :pot-id="targetId" />
       </div>
       <Teleport to="body">
         <div v-if="!isOnline" class="guest-offline-blocker">

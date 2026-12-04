@@ -6,7 +6,7 @@
  * (oder der Teilnehmer weg), fragt die Ansicht neu; „Wechseln“ fragt jederzeit.
  * Ein abgeschlossener Topf zeigt nur den Endstand, ohne Namenswahl.
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { usePotStore } from '@/stores/potStore'
 import { participantNameProblem, participantNameProblemText } from '@/lib/potRules'
 import { POT_PARTICIPANT_NAME_MAX_LENGTH } from '@/lib/limits'
@@ -15,6 +15,15 @@ import PotDetail from './PotDetail.vue'
 const props = defineProps<{ potId: string }>()
 
 const potStore = usePotStore()
+
+// Ein zweiter Gastlink desselben Haushalts: den Topf, den er öffnet, kennt der
+// Store noch nicht. Bis er nachgeladen ist, gilt der Topf nicht als gelöscht.
+const reloading = ref(potStore.loaded)
+onMounted(async () => {
+  if (!reloading.value) return
+  await potStore.load()
+  reloading.value = false
+})
 
 const pot = computed(() => potStore.pots.find((p) => p.pot_id === props.potId) ?? null)
 const isOpen = computed(() => !!pot.value && !pot.value.closed_at)
@@ -76,7 +85,7 @@ const join = async () => {
 <template>
   <div class="page-container">
     <div class="container-fluid">
-      <div v-if="!potStore.loaded" class="text-center py-4">
+      <div v-if="!potStore.loaded || (reloading && !pot)" class="text-center py-4">
         <span class="spinner-border spinner-border-sm me-2"></span> Lädt...
       </div>
 
