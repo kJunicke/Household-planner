@@ -22,6 +22,7 @@ export interface OverviewSources {
   shoppingLists: Named[]
   packingLists: Named[]
   todoLists: Named[]
+  bringLists: Named[]
   notes: { note_id: string; content: string }[]
   pots: { pot_id: string; name: string; kind: 'household' | 'event'; closed_at: string | null }[]
 }
@@ -61,6 +62,7 @@ export function buildOverview(s: OverviewSources): string {
     section('Einkaufslisten', listLines(s.shoppingLists)),
     section('Packlisten', listLines(s.packingLists)),
     section('To-do-Listen', listLines(s.todoLists)),
+    section('Mitbringlisten', listLines(s.bringLists)),
     section(
       'Notizen',
       s.notes.map((n) => `- ${noteTitle(n.content)} (id ${n.note_id})`),

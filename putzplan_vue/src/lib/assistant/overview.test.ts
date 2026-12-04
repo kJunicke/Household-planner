@@ -12,6 +12,7 @@ const household = (patch: Partial<OverviewSources> = {}): OverviewSources => ({
   shoppingLists: [{ list_id: 's1', name: 'Rewe' }],
   packingLists: [{ list_id: 'p1', name: 'Urlaub' }],
   todoLists: [{ list_id: 't1', name: 'Umzug' }],
+  bringLists: [{ list_id: 'b1', name: 'Grillen' }],
   notes: [{ note_id: 'n1', content: 'WLAN-Passwort\nsteht auf dem Router' }],
   pots: [
     { pot_id: 'h1', name: 'Haushalt', kind: 'household', closed_at: null },
@@ -33,6 +34,7 @@ describe('the overview Claude gets with each question', () => {
     expect(text).toContain('Einkaufslisten:\n- Rewe (id s1)')
     expect(text).toContain('Packlisten:\n- Urlaub (id p1)')
     expect(text).toContain('To-do-Listen:\n- Umzug (id t1)')
+    expect(text).toContain('Mitbringlisten:\n- Grillen (id b1)')
     expect(text).toContain('Notizen:\n- WLAN-Passwort (id n1)')
     expect(text).not.toContain('Router')
     expect(text).toContain('- Haushalt (id h1, Haushaltstopf)')

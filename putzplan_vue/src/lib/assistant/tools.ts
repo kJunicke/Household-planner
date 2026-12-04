@@ -11,6 +11,7 @@
  */
 import type { AppPage } from '@/lib/appNavigation'
 import { guideTools } from './appGuide'
+import { bringTools } from './bringTools'
 import { expenseTools, type ExpenseToolStores } from './expenseTools'
 import { checklistTools, type ListToolStores } from './listTools'
 import { navigationTools } from './navigationTools'
@@ -22,7 +23,7 @@ import { taskTools, type TaskToolStores } from './taskTools'
 
 /** Wo ein geänderter Eintrag in der App steht; zum Hinführen und Aufleuchten. */
 export type AssistantPage =
-  | { area: 'shopping' | 'packing' | 'todo'; listId: string }
+  | { area: 'shopping' | 'packing' | 'todo' | 'bring'; listId: string }
   | { area: 'notes' }
   | { area: 'wall' }
   | { area: 'history' }
@@ -98,7 +99,7 @@ export interface AssistantTool extends ToolDefinition {
 /** Die Stores, die die Werkzeuge bedienen. */
 export interface ToolDeps {
   shopping: ShoppingToolStore
-  /** Packlisten und To-do-Listen; dazu der Einkauf zum Anlegen und Umbenennen von Listen. */
+  /** Packlisten, To-do-Listen und Mitbringlisten; dazu der Einkauf zum Anlegen und Umbenennen von Listen. */
   lists: ListToolStores
   notes: NotesToolStore
   /** Die Aufgaben der Pinnwand, dazu das Wochenziel. */
@@ -122,6 +123,7 @@ export function assistantTools(deps: ToolDeps): ToolRegistry {
   const tools = [
     ...shoppingTools(deps.shopping),
     ...checklistTools(deps.lists),
+    ...bringTools(deps.lists),
     ...notesTools(deps.notes, deps.currentUserId),
     ...taskTools(deps.tasks),
     ...taskCompleteTools(deps.tasks.tasks),

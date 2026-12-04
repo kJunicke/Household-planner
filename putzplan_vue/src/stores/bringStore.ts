@@ -247,7 +247,7 @@ export const useBringStore = defineStore('bring', () => {
     return false
   }
 
-  const createList = async (name: string): Promise<boolean> => {
+  const createList = async (name: string): Promise<BringList | false> => {
     const { data, error } = await supabase
       .from('bring_lists')
       .insert({ list_id: newId(), household_id: activeHouseholdId, name: name.trim() })
@@ -258,7 +258,7 @@ export const useBringStore = defineStore('bring', () => {
     await load()
     listTable.put(data)
     openList(data.list_id)
-    return true
+    return data
   }
 
   const renameList = async (listId: string, name: string): Promise<boolean> => {
@@ -426,6 +426,70 @@ export const useBringStore = defineStore('bring', () => {
     return true
   }
 
+  // ---------------------------------------------------------------
+  // Gelöschtes zurückholen (Rückgängig des Assistenten)
+  // ---------------------------------------------------------------
+
+  /** Alles, was gerade zu einer Liste gehört, für `restore`. */
+  const snapshot = (listId: string) => {
+    const on = (row: { list_id: string }) => row.list_id === listId
+    return {
+      list: listTable.find(listId)!,
+      participants: participantTable.rows.value.filter(on),
+      things: thingTable.rows.value.filter(on),
+      shares: shareTable.rows.value.filter(on),
+    }
+  }
+
+  const insertRows = async <T extends object>(
+    table: ReturnType<typeof liveTable<T>>,
+    rows: readonly T[],
+  ) => {
+    if (rows.length === 0) return
+    const { data, error } = await supabase.from(table.table).insert(rows).select()
+    if (error) throw error
+    for (const row of data as T[]) table.put(row)
+  }
+
+  /**
+   * Holt gelöschte Sachen mit ihren Anteilen zurück, mit `list` die ganze Liste.
+   * Deren Mitglieder trägt die Datenbank dabei neu ein; Gäste und ihre Anteile
+   * kommen nicht zurück.
+   */
+  const restore = async ({
+    list,
+    participants,
+    things,
+    shares,
+  }: Omit<ReturnType<typeof snapshot>, 'list'> & { list?: BringList }): Promise<boolean> => {
+    try {
+      let now = participants
+      if (list) {
+        await insertRows(listTable, [list])
+        const { data, error } = await supabase
+          .from('bring_participants')
+          .select('*')
+          .eq('list_id', list.list_id)
+        if (error) throw error
+        now = data as BringParticipant[]
+        for (const participant of now) participantTable.put(participant)
+      }
+      await insertRows(thingTable, things)
+      const back = shares.flatMap((share) => {
+        const before = participants.find((p) => p.participant_id === share.participant_id)
+        const person = now.find(
+          (p) => p === before || (!!p.user_id && p.user_id === before?.user_id),
+        )
+        return person ? [{ ...share, participant_id: person.participant_id }] : []
+      })
+      await insertRows(shareTable, back)
+      return true
+    } catch (error) {
+      console.error('Error restoring bring list rows:', error)
+      return false
+    }
+  }
+
   watch(
     () => householdStore.currentHousehold?.household_id ?? null,
     (householdId) => {
@@ -442,6 +506,7 @@ export const useBringStore = defineStore('bring', () => {
 
   return {
     loaded,
+    load,
     lists,
     currentList,
     openList,
@@ -457,5 +522,7 @@ export const useBringStore = defineStore('bring', () => {
     bumpMyCount,
     updateThing,
     deleteThing,
+    snapshot,
+    restore,
   }
 })

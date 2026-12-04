@@ -4,6 +4,7 @@
  * geöffnet werden.
  */
 import { useAuthStore } from '@/stores/authStore'
+import { useBringStore } from '@/stores/bringStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { useNotesStore } from '@/stores/notesStore'
 import { usePackingStore } from '@/stores/packingStore'
@@ -19,6 +20,7 @@ export async function captureOverview(): Promise<string> {
   const packing = usePackingStore()
   const todo = useTodoStore()
   const notes = useNotesStore()
+  const bring = useBringStore()
   // Der Topf-Store lädt sich selbst, sobald es ihn gibt.
   const pots = usePotStore()
   await Promise.all([
@@ -26,6 +28,7 @@ export async function captureOverview(): Promise<string> {
     packing.lists.length ? null : packing.loadLists(),
     todo.lists.length ? null : todo.loadLists(),
     notes.notes.length ? null : notes.loadNotes(),
+    bring.loaded ? null : bring.load(),
   ])
   const today = new Date().toLocaleDateString('de-DE', {
     weekday: 'long',
@@ -40,6 +43,7 @@ export async function captureOverview(): Promise<string> {
     shoppingLists: shopping.lists,
     packingLists: packing.lists,
     todoLists: todo.lists,
+    bringLists: bring.lists,
     notes: notes.sortedNotes,
     pots: pots.pots,
   })

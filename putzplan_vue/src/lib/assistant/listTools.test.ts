@@ -245,6 +245,7 @@ function setup(
     shopping,
     packing,
     todo,
+    bring: { lists: [] },
     guestLinks,
   } as unknown as ListToolStores
   const registry = assistantTools({

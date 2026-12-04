@@ -3,7 +3,7 @@
  * Beschreibung für Claude, Ausführung und Rücknahme. Beide Listenarten teilen
  * denselben Store-Baukasten (`createChecklistStore`), darum gilt jedes
  * Werkzeug für beide; welche gemeint ist, folgt aus der list_id. Dazu Listen
- * anlegen und umbenennen, auch Einkaufslisten.
+ * anlegen und umbenennen, auch Einkaufslisten und Mitbringlisten.
  *
  * Wortwahl nach dem Glossar: ein Element einer To-do-Liste ist ein
  * **Eintrag**, nie eine Aufgabe (Aufgaben hängen an der Pinnwand).
@@ -24,6 +24,7 @@ import {
   type ChangedEntry,
   type ToolOutcome,
 } from './tools'
+import type { BringToolStore } from './bringTools'
 import { hasGuestLink, type GuestLinkStore } from './guestLinks'
 
 /** Der Teil eines Checklisten-Stores (Packliste, To-do), den die Werkzeuge brauchen. */
@@ -68,6 +69,7 @@ export interface ListToolStores {
   >
   packing: ChecklistToolStore
   todo: ChecklistToolStore
+  readonly bring: BringToolStore
   /** Die Gastlinks des Haushalts; der einer Liste endet mit ihr, und kein Rückgängig holt ihn zurück. */
   guestLinks: GuestLinkStore
 }
@@ -123,13 +125,14 @@ const unknownList = (listId: string): ToolOutcome => ({
 
 const sameName = (a: string, b: string) => normalizeCategoryName(a) === normalizeCategoryName(b)
 
-const label = (name: string, quantity: number) => (quantity > 1 ? `${quantity}× ${name}` : name)
+export const label = (name: string, quantity: number) =>
+  quantity > 1 ? `${quantity}× ${name}` : name
 
 const categoryRow = (store: ChecklistToolStore, listId: string, name: string) =>
   store.categories.find((c) => c.list_id === listId && sameName(c.name, name))
 
 /** Ergebnis eines schreibenden Werkzeugs aus seinen einzelnen Änderungen. */
-function outcomeOf(
+export function outcomeOf(
   done: string[],
   failed: string[],
   changes: Change[],
@@ -513,6 +516,7 @@ const NEW_KIND = {
   einkauf: { area: 'shopping', label: 'Einkaufsliste' },
   packliste: { area: 'packing', label: 'Packliste' },
   todo: { area: 'todo', label: 'To-do-Liste' },
+  mitbringliste: { area: 'bring', label: 'Mitbringliste' },
 } as const
 
 async function createList(stores: ListToolStores, input: Record<string, unknown>) {
@@ -520,10 +524,7 @@ async function createList(stores: ListToolStores, input: Record<string, unknown>
   if (!kind) return { result: `Unbekannte Listenart ${String(input.kind)}`, isError: true }
   const name = String(input.name ?? '').trim()
   if (!name) return { result: 'Kein Name angegeben', isError: true }
-  const created =
-    kind.area === 'shopping'
-      ? await stores.shopping.createList(name)
-      : await stores[kind.area].createList(name)
+  const created = await stores[kind.area].createList(name)
   if (!created) {
     return { result: 'Anlegen fehlgeschlagen', isError: true, summary: `✗ nicht angelegt: ${name}` }
   }
@@ -531,9 +532,9 @@ async function createList(stores: ListToolStores, input: Record<string, unknown>
   const summary = `✓ neue ${kind.label}: ${name}`
   // Was seither auf der Liste steht, geht mit ihr.
   const undo = () =>
-    kind.area === 'shopping'
-      ? stores.shopping.deleteList(listId)
-      : stores[kind.area].deleteList(listId, { quiet: true })
+    kind.area === 'packing' || kind.area === 'todo'
+      ? stores[kind.area].deleteList(listId, { quiet: true })
+      : stores[kind.area].deleteList(listId)
   return {
     // Ab der nächsten Frage steht sie in der Übersicht; ohne den Hinweis hielt
     // Claude sie dort für eine schon vorher vorhandene Liste (im Browser beobachtet).
@@ -578,12 +579,14 @@ async function copyChecklist(stores: ListToolStores, input: Record<string, unkno
 
 /** Eine Liste jeder Art, für das Umbenennen. */
 function findAnyList(stores: ListToolStores, listId: string) {
-  const shopping = stores.shopping.lists.find((l) => l.list_id === listId)
-  if (shopping) {
-    return {
-      name: shopping.name,
-      area: 'shopping' as const,
-      rename: (name: string) => stores.shopping.renameList(listId, name),
+  for (const area of ['shopping', 'bring'] as const) {
+    const list = stores[area].lists.find((l) => l.list_id === listId)
+    if (list) {
+      return {
+        name: list.name,
+        area,
+        rename: (name: string) => stores[area].renameList(listId, name),
+      }
     }
   }
   for (const kind of ['packing', 'todo'] as const) {
@@ -659,7 +662,7 @@ const withEntries = (n: number) =>
  * Karte: den Gastlink löscht die Datenbank mit der Liste, ein neuer hätte ein
  * neues Geheimnis, und der Gast stünde ohne Zugang da.
  */
-const guestLinkLoss = async (stores: Pick<ListToolStores, 'guestLinks'>, listId: string) =>
+export const guestLinkLoss = async (stores: Pick<ListToolStores, 'guestLinks'>, listId: string) =>
   (await hasGuestLink(stores.guestLinks, listId))
     ? '; ihr Gastlink endet und kommt mit Rückgängig nicht zurück'
     : ''
@@ -1005,7 +1008,9 @@ export const checklistTools = (stores: ListToolStores): AssistantTool[] => [
   },
   {
     name: 'create_list',
-    description: 'Legt eine neue Liste an: Einkaufsliste, Packliste oder To-do-Liste.',
+    description:
+      'Legt eine neue Liste an: Einkaufsliste, Packliste, To-do-Liste oder Mitbringliste (wer bringt ' +
+      'was zu einem Anlass mit).',
     input_schema: {
       type: 'object',
       properties: {
@@ -1033,7 +1038,7 @@ export const checklistTools = (stores: ListToolStores): AssistantTool[] => [
   },
   {
     name: 'rename_list',
-    description: 'Benennt eine Liste um: Einkaufsliste, Packliste oder To-do-Liste.',
+    description: 'Benennt eine Liste um: Einkaufsliste, Packliste, To-do-Liste oder Mitbringliste.',
     input_schema: {
       type: 'object',
       properties: {

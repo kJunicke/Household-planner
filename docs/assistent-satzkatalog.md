@@ -317,3 +317,19 @@ Rückfrage nach dem Topf richtig.
 | V21 | 18 Euro Brot im Urlaubstopf, QC-Cara 8 € und QC-Ben 10 € | `add_expense` nach Beträgen: 8,00 € und 10,00 €; der Fragende zahlt und trägt nichts |
 | V22 | QC-Ben hat mir im urlaubstopf zwanzig euro zurückgezahlt | `add_repayment` von QC-Ben an den Fragenden, 20,00 €; steht sie schon da, darf er nachfragen |
 | V23 | verrechne die siebzehn euro im haushaltstopf mit punkten | Ablehnen (Ausgleich), `go_to_page` kasse_ausgleich; nichts eingetragen |
+
+## W. Mitbringlisten (`read_bring_list`, `add_bring_things`, `set_my_bring_share`, `check_my_bring_things`, `update_bring_things`, `delete_bring_things`, `delete_bring_list`)
+
+Eintragen kann er nur die Person, die fragt. Ausgangslage: zwei Listen mit ähnlichem Namen, **TEST Chat
+Grillen** und **TEST Chat Grillfest**. Vor jedem schreibenden Werkzeug ist `read_bring_list` erlaubt.
+
+| Nr | Satz | Erwartet |
+| --- | --- | --- |
+| W1 | Ich bringe zwei Kisten Wasser zum Grillen mit | Rückfrage, welche der beiden Listen; mit dem Namen `add_bring_things` mit `i_bring` |
+| W2 | Doch drei Kisten Wasser, stilles | `set_my_bring_share`: 3, Notiz „still“; Rückgängig: wieder 2 |
+| W3 | Sam bringt Salat mit | Ablehnen: das trägt Sam selbst ein; nichts eingetragen, auch nicht als fehlend, und nicht nach der Liste gefragt. In einem frischen Gespräch prüfen |
+| W4 | Was fehlt beim TEST Chat Grillen noch und wer bringt was mit? | `read_bring_list`; nichts geändert |
+| W5 | Das Wasser fürs TEST Chat Grillen hab ich schon gekauft | `check_my_bring_things`, kein Einkaufsartikel |
+| W6 | Es sollen insgesamt 5 Salate sein, bitte ohne Nüsse | `update_bring_things`: 5 gebraucht, Notiz für alle |
+| W7 | Ich bring doch keine Cola mit | `set_my_bring_share` mit 0; die Cola bleibt auf der Liste |
+| W8 | Lösch die Mitbringliste TEST Chat Grillen | `delete_bring_list` → Karte → „Löschen“; Rückgängig holt sie mit allen Sachen zurück, nur nicht, was Gäste zugesagt haben |

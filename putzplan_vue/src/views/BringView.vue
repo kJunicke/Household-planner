@@ -10,6 +10,8 @@ import BringThingModal from '@/components/BringThingModal.vue'
 import BringThingRow from '@/components/BringThingRow.vue'
 import ListEditModal from '@/components/ListEditModal.vue'
 import LongSheet from '@/components/LongSheet.vue'
+import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
+import { flashedBringIds } from '@/lib/assistant/followApp'
 import { coverage } from '@/lib/bringRules'
 import { createBringSections } from '@/lib/bringSections'
 import { BRING_LIST_NAME_MAX_LENGTH } from '@/lib/limits'
@@ -41,6 +43,9 @@ watch(
   { immediate: true },
 )
 onUnmounted(sections.close)
+
+const flashed = (id: string) => flashedBringIds.value.has(id) && FLASH_CLASS
+useFlash(flashedBringIds)
 
 /** Die Sache im offenen Fenster. Verschwindet sie von der Liste, schließt es. */
 const opened = ref<{ id: string; note: boolean } | null>(null)
@@ -105,7 +110,7 @@ const deleteList = async (id: string) => {
               <button
                 v-for="list in store.lists"
                 :key="list.list_id"
-                :class="['list-chip', list.list_id === listId && 'active']"
+                :class="['list-chip', list.list_id === listId && 'active', flashed(list.list_id)]"
                 @click="store.openList(list.list_id)"
               >
                 <span>{{ list.name }}</span>
@@ -147,6 +152,7 @@ const deleteList = async (id: string) => {
           <template v-for="entry in entries" :key="entry.id">
             <BringThingRow
               v-if="entry.row"
+              :class="flashed(entry.id)"
               :name="entry.row.thing.name"
               :note="entry.row.thing.note"
               :need="entry.row.need"

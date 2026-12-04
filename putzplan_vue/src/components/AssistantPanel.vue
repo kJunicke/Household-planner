@@ -28,6 +28,7 @@ import { followApp } from '@/lib/assistant/followApp'
 import { withoutMarkdown } from '@/lib/assistant/plainText'
 import { useGoToPage } from '@/composables/useGoToPage'
 import { useAuthStore } from '@/stores/authStore'
+import { useBringStore } from '@/stores/bringStore'
 import { useGuestShareStore } from '@/stores/guestShareStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { useNotesStore } from '@/stores/notesStore'
@@ -48,6 +49,10 @@ const lists = {
   shopping: shoppingStore,
   packing: usePackingStore(),
   todo: useTodoStore(),
+  // Erst mit der ersten Frage: der Store lädt, sobald es ihn gibt.
+  get bring() {
+    return useBringStore()
+  },
   guestLinks: guestShares,
 }
 const tools = assistantTools({

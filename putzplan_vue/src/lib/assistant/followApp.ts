@@ -5,7 +5,7 @@
  *
  * Seiten sind die Listen, die Notizen und die Pinnwand: die Einkaufsansicht
  * liest `flashedShoppingIds`, die Ansicht der Pack- und To-do-Listen
- * `flashedChecklistIds`, die Notizen `flashedNoteIds`, die Pinnwand
+ * `flashedChecklistIds`, die der Mitbringlisten `flashedBringIds`, die Notizen `flashedNoteIds`, die Pinnwand
  * `flashedTaskIds` (Zettel und Zeilen im Erledigt-Streifen), der Verlauf
  * `flashedCompletionIds` (eine Quick-Aufgabe), ein Topf `flashedPotIds` (sein
  * Titel, seine Ausgaben und Rückzahlungen), und lassen die Einträge aufleuchten.
@@ -22,6 +22,8 @@ import type { AssistantPage, ToolOutcome } from './tools'
 export const flashedShoppingIds = ref<ReadonlySet<string>>(new Set())
 /** Die Einträge, Kategorien (`categoryHighlightId`) und Listen der Pack- und To-do-Listen, die gerade aufleuchten. */
 export const flashedChecklistIds = ref<ReadonlySet<string>>(new Set())
+/** Die Sachen und Mitbringlisten, die gerade aufleuchten. */
+export const flashedBringIds = ref<ReadonlySet<string>>(new Set())
 /** Die Notizen, die gerade aufleuchten. */
 export const flashedNoteIds = ref<ReadonlySet<string>>(new Set())
 /** Die Aufgaben der Pinnwand, die gerade aufleuchten. */
@@ -39,13 +41,15 @@ let flashTimer: number | undefined
 type FollowStore = Pick<ReturnType<typeof useShoppingStore>, 'currentListId' | 'currentItemId'>
 
 /** Die offene Liste je Listenart; die Seite, die die App gerade zeigt. */
-type Checklists = Record<'packing' | 'todo', { currentListId: string | null }>
+type OpenLists = Record<'packing' | 'todo', { currentListId: string | null }> & {
+  readonly bring: { currentList: { list_id: string } | null }
+}
 
 export function followApp(
   router: Router,
   shopping: FollowStore,
   goToPage: GoToPage,
-  checklists: Checklists,
+  lists: OpenLists,
 ) {
   let open = false
   // Ein zurückgenommenes Löschen bringt den Eintrag zurück: bei offenem Chat
@@ -81,9 +85,13 @@ export function followApp(
       return { area: 'pot', potId }
     }
     const area = listsTab()
-    // Mitbringlisten ändert der Assistent nicht.
-    if (!area || area === 'bring') return null
-    const listId = area === 'shopping' ? shopping.currentListId : checklists[area].currentListId
+    if (!area) return null
+    const listId =
+      area === 'shopping'
+        ? shopping.currentListId
+        : area === 'bring'
+          ? lists.bring.currentList?.list_id
+          : lists[area].currentListId
     return listId ? { area, listId } : null
   }
 
@@ -101,6 +109,8 @@ export function followApp(
       flashedCompletionIds.value = new Set(ids)
     } else if (page.area === 'pot') {
       flashedPotIds.value = new Set(ids)
+    } else if (page.area === 'bring') {
+      flashedBringIds.value = new Set(ids)
     } else {
       flashedChecklistIds.value = new Set(ids)
     }
@@ -108,6 +118,7 @@ export function followApp(
     flashTimer = window.setTimeout(() => {
       flashedShoppingIds.value = new Set()
       flashedChecklistIds.value = new Set()
+      flashedBringIds.value = new Set()
       flashedNoteIds.value = new Set()
       flashedTaskIds.value = new Set()
       flashedCompletionIds.value = new Set()
