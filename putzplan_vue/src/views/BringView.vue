@@ -36,7 +36,6 @@ const rows = computed(() =>
     return { id: thing.thing_id, need: thing.need, thing, shares, ...coverage(thing, shares) }
   }),
 )
-const completeCount = computed(() => rows.value.filter((r) => r.complete).length)
 
 const sections = createBringSections()
 let shownListId: string | null = null
@@ -150,19 +149,6 @@ const deleteList = async (id: string) => {
 
         <BringAddBar :key="listId" :add="addThing" />
 
-        <template v-if="rows.length > 0">
-          <div class="progress-label">
-            <span>{{ store.currentList?.name }}</span>
-            <b>{{ completeCount }}/{{ rows.length }} vollständig</b>
-          </div>
-          <div class="progress-track">
-            <div
-              class="progress-fill"
-              :style="{ width: `${(completeCount / rows.length) * 100}%` }"
-            ></div>
-          </div>
-        </template>
-
         <TransitionGroup name="thing" tag="div">
           <template v-for="entry in entries" :key="entry.id">
             <BringThingRow
@@ -273,26 +259,6 @@ const deleteList = async (id: string) => {
   align-items: center;
   border: 0;
   background: none;
-}
-
-.progress-label {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: var(--font-sm);
-}
-.progress-label b {
-  flex: none;
-  font-weight: 700;
-}
-.progress-track {
-  height: 10px;
-  border: 2px solid var(--pw-line);
-}
-.progress-fill {
-  height: 100%;
-  background: var(--color-success);
 }
 
 .section-heading {
