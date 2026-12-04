@@ -4,7 +4,7 @@
  *
  * Seiten werden fachlich benannt (`area`), nicht als Route; welche Route und
  * welcher Untertab dazugehören, weiß nur diese Datei. Untertabs stehen in der
- * Adresse (`/listen?tab=packlisten|todo`, ohne = Einkauf; `/history?tab=punkte`;
+ * Adresse (`/listen?tab=packlisten|todo|mitbringen`, ohne = Einkauf; `/history?tab=punkte`;
  * `/kasse?tab=…&topf=…`, ohne = Ausgleich).
  * Die offene Liste ist die `currentListId` ihres Stores, wie beim Tipp auf einen
  * Listen-Chip. Die Einstellungen sind keine Seite, sondern die Seitenleiste im
@@ -14,7 +14,7 @@ import { ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
 type KasseTab = 'ausgleich' | 'toepfe'
-export type ListArea = 'shopping' | 'packing' | 'todo'
+export type ListArea = 'shopping' | 'packing' | 'todo' | 'bring'
 
 export type AppPage =
   | { area: 'wall' }
@@ -28,7 +28,12 @@ export type AppPage =
   | { area: ListArea; listId?: string }
 
 /** Untertab der Listen in der Adresse; Einkauf ist der Standard und steht nicht darin. */
-export const LISTS_TAB_QUERY = { shopping: undefined, packing: 'packlisten', todo: 'todo' } as const
+export const LISTS_TAB_QUERY = {
+  shopping: undefined,
+  packing: 'packlisten',
+  todo: 'todo',
+  bring: 'mitbringen',
+} as const
 
 /** Welche Listenart `?tab=` in der Adresse der Listen zeigt; ohne oder unbekannt = Einkauf. */
 export function listAreaOfTab(tab: unknown): ListArea {

@@ -20,6 +20,7 @@ const PAGES: Record<string, { label: string; page: (id?: string) => AppPage | nu
   einkauf: { label: 'Listen · Einkauf', page: (id) => ({ area: 'shopping', listId: id }) },
   packlisten: { label: 'Listen · Packlisten', page: (id) => ({ area: 'packing', listId: id }) },
   todo: { label: 'Listen · To-do', page: (id) => ({ area: 'todo', listId: id }) },
+  mitbringen: { label: 'Listen · Mitbringen', page: (id) => ({ area: 'bring', listId: id }) },
   notizen: { label: 'Notizen', page: () => ({ area: 'notes' }) },
   einstellungen: { label: 'Einstellungen', page: () => ({ area: 'settings' }) },
 }
@@ -56,7 +57,7 @@ export const navigationTools = (goToPage: (page: AppPage) => void): AssistantToo
         id: {
           type: 'string',
           description:
-            'Optional: ID einer Liste (einkauf, packlisten, todo) oder eines Topfs (topf, nötig), ' +
+            'Optional: ID einer Liste (einkauf, packlisten, todo, mitbringen) oder eines Topfs (topf, nötig), ' +
             'um genau sie zu öffnen.',
         },
       },

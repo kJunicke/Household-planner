@@ -81,7 +81,8 @@ export function followApp(
       return { area: 'pot', potId }
     }
     const area = listsTab()
-    if (!area) return null
+    // Mitbringlisten ändert der Assistent nicht.
+    if (!area || area === 'bring') return null
     const listId = area === 'shopping' ? shopping.currentListId : checklists[area].currentListId
     return listId ? { area, listId } : null
   }

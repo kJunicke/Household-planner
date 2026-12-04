@@ -36,6 +36,7 @@ describe('going to a page of the app', () => {
     [{ area: 'shopping' }, { name: 'listen', query: {} }],
     [{ area: 'packing' }, { name: 'listen', query: { tab: 'packlisten' } }],
     [{ area: 'todo' }, { name: 'listen', query: { tab: 'todo' } }],
+    [{ area: 'bring' }, { name: 'listen', query: { tab: 'mitbringen' } }],
   ])('%o opens %o', (page, route) => {
     const app = fakeApp()
     app.goToPage(page)
@@ -70,6 +71,7 @@ describe('the Listen tab in the address', () => {
     [undefined, 'shopping'],
     ['packlisten', 'packing'],
     ['todo', 'todo'],
+    ['mitbringen', 'bring'],
     ['quatsch', 'shopping'],
   ])('?tab=%s shows %s', (tab, area) => {
     expect(listAreaOfTab(tab)).toBe(area)

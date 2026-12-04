@@ -42,11 +42,12 @@ Unten fünf Seiten: Putzen, Verlauf, Kasse, Listen, Notizen. Oben auf jeder Seit
 - Töpfe: „+ Topf“ legt einen Topf für einen Anlass an (Anlass, Teilnehmer). Der Haushaltstopf ist immer da. Tipp auf eine Karte öffnet den Topf.
 - Im Topf: „+ Ausgabe“ (Beschreibung, Betrag, Bezahlt von, Datum, Aufteilung: gleich, ganze Gruppe oder erweitert) und „Rückzahlung“ (Von, An, Betrag, Datum). „Vorschlag zum Ausgleichen“ zeigt, wer wem überweist; ein Tipp trägt die Rückzahlung vorausgefüllt ein. Tipp auf einen Eintrag bearbeitet oder löscht ihn. Unten Teilnehmer eintragen, Gastlink, Abschließen, Wieder öffnen, Löschen.
 
-## Listen (Seiten „einkauf“, „packlisten“, „todo“)
-- Drei Reiter: Einkauf, Packlisten, To-do. Jede Liste steht auf einem langen Zettel; oben die Listen-Chips: Tipp wechselt die Liste, Plus legt eine neue an, der Stift am Chip benennt um, teilt per Gastlink oder löscht.
-- Eintrag hinzufügen: Leiste oben (Name, Anzahl, Kategorie, „Hinzufügen“). Tipp auf einen Eintrag hakt ihn ab; der Stift bearbeitet (Name, Kategorie, Menge, Löschen). Langes Drücken zieht einen Eintrag in eine andere Kategorie.
+## Listen (Seiten „einkauf“, „packlisten“, „todo“, „mitbringen“)
+- Vier Reiter: Einkauf, Packlisten, To-do, Mitbringen. Jede Liste steht auf einem langen Zettel; oben die Listen-Chips: Tipp wechselt die Liste, Plus legt eine neue an, der Stift am Chip benennt um, teilt per Gastlink (Mitbringlisten nicht) oder löscht.
+- Einkauf, Packlisten, To-do: Eintrag hinzufügen in der Leiste oben (Name, Anzahl, Kategorie, „Hinzufügen“). Tipp auf einen Eintrag hakt ihn ab; der Stift bearbeitet (Name, Kategorie, Menge, Löschen). Langes Drücken zieht einen Eintrag in eine andere Kategorie.
 - Einkauf: gekaufte Artikel stehen unter „Gekauft“; ein Tipp holt einen zurück auf die Liste.
 - Packlisten und To-do: „Alle zurücksetzen“ und ein Notizfeld je Liste; auf Packlisten zählen +/− bei Mengen über 1.
+- Mitbringen: eine Liste je Anlass (Feier, Ausflug), auf der steht, was gebraucht wird und wer was mitbringt. Oben Name und Menge eingeben, dann „Bring ich mit“ oder „Fehlt noch“; gibt es die Sache schon, kommt die Menge dort dazu. „Ich +“ trägt einen selbst ein, jeder weitere Tipp eins mehr, „−“ eins weniger; mehrere können dieselbe Sache mitbringen. Was vollständig zugesagt ist, rutscht nach unten unter „Vollständig“.
 
 ## Notizen (Seite „notizen“)
 - „Neue Notiz schreiben…“ und Knopf zum Anlegen; je Notiz Bearbeiten und Löschen.

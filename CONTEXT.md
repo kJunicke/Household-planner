@@ -207,6 +207,14 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Geld, das ein Teilnehmer einem anderen im selben **Topf** überwiesen hat; senkt den Saldo zwischen beiden. Keine **Ausgabe**, steht aber in derselben Liste.
 - Der Topf schlägt vor, wer wem wie viel überweist, mit möglichst wenigen Überweisungen; ein Tipp auf einen Vorschlag trägt die Rückzahlung vorausgefüllt ein.
 
+### Mitbringliste
+- Liste für einen Anlass (Feier, Ausflug): was gebraucht wird und wer was mitbringt. Eigener Reiter der Listen, neben Einkauf, Packlisten und To-do.
+- Auf ihr stehen **Sachen**, jede mit der gebrauchten Menge. Ein **Anteil** ist, was ein Teilnehmer von einer Sache mitbringt; mehrere teilen sich eine Sache.
+- **Vollständig** ist eine Sache, wenn die Anteile zusammen die gebrauchte Menge erreichen.
+- Gleicher Name, gleiche Sache (Groß-/Kleinschreibung egal): wer sie noch einmal hinzufügt, erhöht die Menge.
+- **Teilnehmer** haben einen Namen und ein Tier; Haushaltsmitglieder sind von selbst dabei.
+- Zu vermeiden: *Einkaufsliste* (dort steht nicht, wer etwas übernimmt), *Packliste* (dort packt der Haushalt für sich).
+
 ### Gastlink
 - Link, der **genau eine** Liste oder **genau einen** Topf für Menschen außerhalb des Haushalts öffnet. Wer zwei Dinge teilen will, verschickt zwei Links.
 - Wer den Link hat, darf mitarbeiten — keine Anmeldung, kein Konto. Der Link selbst ist der Schlüssel.

@@ -1,5 +1,6 @@
 import { useRouter } from 'vue-router'
 import { createGoToPage, settingsSidebarOpen, type GoToPage } from '@/lib/appNavigation'
+import { useBringStore } from '@/stores/bringStore'
 import { usePackingStore } from '@/stores/packingStore'
 import { useShoppingStore } from '@/stores/shoppingStore'
 import { useTodoStore } from '@/stores/todoStore'
@@ -11,6 +12,10 @@ export function useGoToPage(): GoToPage {
   return createGoToPage({
     push: (to) => router.push(to),
     setSettingsOpen: (open) => (settingsSidebarOpen.value = open),
-    selectList: (area, listId) => (lists[area].currentListId = listId),
+    selectList: (area, listId) => {
+      // Erst beim Öffnen: der Store lädt, sobald es ihn gibt.
+      if (area === 'bring') useBringStore().openList(listId)
+      else lists[area].currentListId = listId
+    },
   })
 }

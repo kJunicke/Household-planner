@@ -2207,6 +2207,22 @@ BEGIN
   RAISE NOTICE 'ok 98: späteres Mitglied wird einmal Teilnehmer, vergebener Name bekommt eine Nummer';
 END $$;
 
+-- Jedes Mitglied löscht eine Liste, samt allem, was darauf steht.
+DO $$
+DECLARE n integer; rest integer;
+BEGIN
+  DELETE FROM bring_lists WHERE list_id = 'b1b1b1b1-0000-0000-0000-000000000001';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  SELECT (SELECT count(*) FROM bring_participants) + (SELECT count(*) FROM bring_things)
+       + (SELECT count(*) FROM bring_shares) INTO rest;
+  IF n <> 1 OR rest <> 0 THEN RAISE EXCEPTION 'FAILED 101: % gelöscht, % Zeilen übrig', n, rest; END IF;
+  RAISE NOTICE 'ok 101: gelöschte Mitbringliste nimmt ihren Inhalt mit';
+END $$;
+
+-- Eine neue Liste, damit die folgenden Fälle etwas vor sich haben.
+INSERT INTO bring_lists (list_id, household_id, name)
+VALUES ('b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Grillen');
+
 -- Anonyme Sitzung ohne Gastlink und anon: nichts.
 SELECT set_config('role', 'postgres', true);
 INSERT INTO auth.users (id, is_anonymous) VALUES ('f2000000-0000-0000-0000-0000000000f2', true);

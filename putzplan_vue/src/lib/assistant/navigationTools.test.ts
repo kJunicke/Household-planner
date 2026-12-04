@@ -53,6 +53,7 @@ describe('go_to_page', () => {
       'einkauf',
       'packlisten',
       'todo',
+      'mitbringen',
       'notizen',
       'einstellungen',
     ])

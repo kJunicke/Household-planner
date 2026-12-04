@@ -5,8 +5,9 @@ import { LISTS_TAB_QUERY, listAreaOfTab, type ListArea } from '@/lib/appNavigati
 import ShoppingView from './ShoppingView.vue'
 import PackingView from './PackingView.vue'
 import TodoView from './TodoView.vue'
+import BringView from './BringView.vue'
 
-// Der Untertab steht in der Adresse (?tab=packlisten|todo, ohne = Einkauf), damit
+// Der Untertab steht in der Adresse (?tab=packlisten|todo|mitbringen, ohne = Einkauf), damit
 // der Assistent auf die Einkaufsliste führen kann, auch wenn gerade ein anderer
 // Untertab offen ist.
 const route = useRoute()
@@ -42,12 +43,19 @@ const selectTab = (tab: ListArea) => {
       >
         <i class="bi bi-check2-square me-1"></i> To-do
       </button>
+      <button
+        :class="['subtab-chip', activeTab === 'bring' && 'active']"
+        @click="selectTab('bring')"
+      >
+        <i class="bi bi-basket me-1"></i> Mitbringen
+      </button>
     </div>
 
     <!-- Sub-Views -->
     <ShoppingView v-if="activeTab === 'shopping'" />
     <PackingView v-else-if="activeTab === 'packing'" />
-    <TodoView v-else />
+    <TodoView v-else-if="activeTab === 'todo'" />
+    <BringView v-else />
   </div>
 </template>
 
@@ -92,5 +100,20 @@ const selectTab = (tab: ListArea) => {
   color: var(--color-primary);
   font-weight: 600;
   border-bottom-color: var(--color-primary);
+}
+
+/* Auf dem Handy passen die vier Reiter nur ohne Symbole nebeneinander. */
+@media (max-width: 520px) {
+  .subtab-bar {
+    justify-content: space-between;
+    gap: 0;
+    padding-inline: 8px;
+  }
+  .subtab-chip {
+    padding-inline: 6px;
+  }
+  .subtab-chip i {
+    display: none;
+  }
 }
 </style>
