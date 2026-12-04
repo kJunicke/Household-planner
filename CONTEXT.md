@@ -213,6 +213,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - **Vollständig** ist eine Sache, wenn die Anteile zusammen die gebrauchte Menge erreichen.
 - Gleicher Name, gleiche Sache (Groß-/Kleinschreibung egal): wer sie noch einmal hinzufügt, erhöht die Menge.
 - **Teilnehmer** haben einen Namen und ein Tier; Haushaltsmitglieder sind von selbst dabei.
+- **Mein Einkauf** ist der eigene Teil der Liste zum Abhaken. Die Häkchen sieht nur die Person selbst; wer mehr übernimmt, hat die Sache wieder offen.
 - Zu vermeiden: *Einkaufsliste* (dort steht nicht, wer etwas übernimmt), *Packliste* (dort packt der Haushalt für sich).
 
 ### Gastlink

@@ -396,10 +396,12 @@ export const useBringStore = defineStore('bring', () => {
     openList,
     thingsOf,
     sharesOf,
+    myShare,
     createList,
     renameList,
     deleteList,
     addThing,
+    updateMyShare,
     bumpMyCount,
   }
 })

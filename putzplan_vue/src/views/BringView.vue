@@ -5,6 +5,7 @@
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import BringAddBar from '@/components/BringAddBar.vue'
+import BringMyShopping from '@/components/BringMyShopping.vue'
 import BringThingRow from '@/components/BringThingRow.vue'
 import ListEditModal from '@/components/ListEditModal.vue'
 import LongSheet from '@/components/LongSheet.vue'
@@ -155,6 +156,8 @@ const deleteList = async (id: string) => {
       </div>
     </div>
   </div>
+
+  <BringMyShopping v-if="store.currentList" :key="listId" :list-id="listId" />
 
   <ListEditModal
     v-if="editingList"
