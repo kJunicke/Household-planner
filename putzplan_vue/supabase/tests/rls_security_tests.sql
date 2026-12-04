@@ -2266,6 +2266,7 @@ SELECT set_config('role', 'authenticated', true),
        set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
 INSERT INTO bring_lists (list_id, household_id, name)
 VALUES ('b1b1b1b1-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Nicht geteilt');
+UPDATE bring_lists SET notes = 'Ab 18 Uhr' WHERE list_id = 'b1b1b1b1-0000-0000-0000-000000000001';
 INSERT INTO bring_things (thing_id, list_id, household_id, name, need) VALUES
   ('b1b1b1b1-0000-0000-0000-0000000000c1', 'b1b1b1b1-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Becher', 20),
   ('b1b1b1b1-0000-0000-0000-0000000000c2', 'b1b1b1b1-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Geheim', 1);
@@ -2398,6 +2399,16 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   RAISE NOTICE 'ok 105: Gast schreibt Sachen und Anteile, nur auf der geteilten Liste';
+END $$;
+
+DO $$
+DECLARE v_notes text; n integer;
+BEGIN
+  SELECT notes INTO v_notes FROM bring_lists;
+  IF v_notes IS DISTINCT FROM 'Ab 18 Uhr' THEN RAISE EXCEPTION 'FAILED 110: Gast liest %', v_notes; END IF;
+  UPDATE bring_lists SET notes = 'gekapert'; GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAILED 110: Gast ändert die Notizen der Liste'; END IF;
+  RAISE NOTICE 'ok 110: Gast liest die Notizen der Mitbringliste und ändert sie nicht';
 END $$;
 
 -- Zweiter Browser: eine neue anonyme Sitzung findet den Teilnehmer samt Anteil und schreibt ihn weiter.

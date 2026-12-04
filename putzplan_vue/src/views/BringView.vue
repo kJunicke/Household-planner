@@ -9,6 +9,7 @@ import BringMyShopping from '@/components/BringMyShopping.vue'
 import BringThingModal from '@/components/BringThingModal.vue'
 import BringThingRow from '@/components/BringThingRow.vue'
 import ListEditModal from '@/components/ListEditModal.vue'
+import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
 import { flashedBringIds } from '@/lib/assistant/followApp'
@@ -148,6 +149,17 @@ const deleteList = async (id: string) => {
         </template>
 
         <BringAddBar :key="listId" :add="addThing" />
+
+        <ListNotes
+          :key="listId"
+          :list-id="listId"
+          :notes="store.currentList?.notes"
+          icon="bi-journal-text"
+          title="Notizen"
+          placeholder="z.B. Samstag ab 18 Uhr, Hofweg 3…"
+          :readonly="guest"
+          :save="store.updateNotes"
+        />
 
         <TransitionGroup name="thing" tag="div">
           <template v-for="entry in entries" :key="entry.id">

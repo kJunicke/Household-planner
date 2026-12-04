@@ -1,6 +1,6 @@
 /**
  * Die Werkzeuge des Assistenten für Mitbringlisten (CONTEXT.md § Mitbringliste).
- * Anlegen und Umbenennen steht bei den anderen Listen (`listTools.ts`).
+ * Anlegen, Umbenennen und die Notiz zur Liste stehen bei den anderen Listen (`listTools.ts`).
  *
  * Eintragen und „Mein Einkauf“ abhaken kann er nur für die Person, die fragt;
  * der Store kennt nur ihren eigenen Anteil.
@@ -22,6 +22,7 @@ export type BringToolStore = Pick<
   | 'myShare'
   | 'createList'
   | 'renameList'
+  | 'updateNotes'
   | 'deleteList'
   | 'addThing'
   | 'updateThing'
@@ -143,6 +144,7 @@ function readList({ bring }: Stores, list: BringList): ToolOutcome {
   return {
     result: [
       `Mitbringliste „${list.name}“ (id ${listId})`,
+      ...(list.notes ? [`Notiz zur Liste: ${list.notes}`] : []),
       `Teilnehmer: ${people.join(', ')}`,
       ...section('Fehlt noch', false),
       ...section('Vollständig', true),
@@ -405,7 +407,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     name: 'read_bring_list',
     description:
       'Zeigt eine Mitbringliste: was noch fehlt, was vollständig zugesagt ist und wer was ' +
-      'mitbringt, je Sache mit ID, Mengen und Notizen. Nutze es für Fragen danach und bevor du ' +
+      'mitbringt, je Sache mit ID, Mengen und Notizen, dazu die Notiz zur Liste. Nutze es für Fragen danach und bevor du ' +
       'etwas einträgst, änderst oder löschst.',
     input_schema: {
       type: 'object',

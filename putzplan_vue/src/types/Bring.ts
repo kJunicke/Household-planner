@@ -7,6 +7,8 @@ export interface BringList {
   list_id: string
   household_id: string
   name: string
+  /** Notizen für die ganze Liste. */
+  notes: string | null
   created_at: string
 }
 

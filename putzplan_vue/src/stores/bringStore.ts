@@ -380,6 +380,21 @@ export const useBringStore = defineStore('bring', () => {
     return ok
   }
 
+  /** Notizen für die ganze Liste; nur Mitglieder schreiben sie. */
+  const updateNotes = async (listId: string, text: string): Promise<boolean> => {
+    const before = listTable.find(listId)
+    if (!before) return false
+    const notes = text.trim() || null
+    return saveRow(listTable, listId, { ...before, notes }, () =>
+      supabase
+        .from('bring_lists')
+        .update({ notes })
+        .eq('list_id', listId)
+        .select()
+        .single<BringList>(),
+    )
+  }
+
   /** Was für alle gilt: Name, gebrauchte Menge, Notiz. */
   const updateThing = async (
     thing: BringThing,
@@ -562,6 +577,7 @@ export const useBringStore = defineStore('bring', () => {
     joinAsGuest,
     createList,
     renameList,
+    updateNotes,
     deleteList,
     addThing,
     updateMyShare,

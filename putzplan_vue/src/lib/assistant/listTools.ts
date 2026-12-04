@@ -3,7 +3,8 @@
  * Beschreibung für Claude, Ausführung und Rücknahme. Beide Listenarten teilen
  * denselben Store-Baukasten (`createChecklistStore`), darum gilt jedes
  * Werkzeug für beide; welche gemeint ist, folgt aus der list_id. Dazu Listen
- * anlegen und umbenennen, auch Einkaufslisten und Mitbringlisten.
+ * anlegen und umbenennen, auch Einkaufslisten und Mitbringlisten, und die Notiz
+ * zur Liste, auch bei Mitbringlisten.
  *
  * Wortwahl nach dem Glossar: ein Element einer To-do-Liste ist ein
  * **Eintrag**, nie eine Aufgabe (Aufgaben hängen an der Pinnwand).
@@ -630,7 +631,10 @@ async function renameList(stores: ListToolStores, input: Record<string, unknown>
 
 async function setListNote(stores: ListToolStores, input: Record<string, unknown>) {
   const listId = String(input.list_id ?? '')
-  const found = await findList(stores, listId)
+  const bringList = stores.bring.lists.find((l) => l.list_id === listId)
+  const found = bringList
+    ? { store: stores.bring, list: bringList, page: { area: 'bring', listId } as const }
+    : await findList(stores, listId)
   if (!found) return unknownList(listId)
   const { store, list, page } = found
   const before = list.notes ?? ''
@@ -1052,12 +1056,13 @@ export const checklistTools = (stores: ListToolStores): AssistantTool[] => [
   {
     name: 'set_list_note',
     description:
-      'Ersetzt das Notizfeld einer Packliste oder To-do-Liste (die Notiz zur Liste, nicht die ' +
-      'Seite Notizen). Zum Ergänzen erst mit read_checklist den bisherigen Text holen.',
+      'Ersetzt das Notizfeld einer Packliste, To-do-Liste oder Mitbringliste (die Notiz zur Liste, ' +
+      'nicht die Seite Notizen). Zum Ergänzen erst mit read_checklist oder read_bring_list den ' +
+      'bisherigen Text holen.',
     input_schema: {
       type: 'object',
       properties: {
-        list_id: { type: 'string', description: 'ID der Packliste oder To-do-Liste' },
+        list_id: { type: 'string', description: 'ID der Liste aus der Übersicht' },
         note: { type: 'string', description: 'Der ganze neue Text; leer löscht die Notiz' },
       },
       required: ['list_id', 'note'],

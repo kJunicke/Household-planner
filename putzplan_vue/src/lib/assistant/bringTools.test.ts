@@ -68,6 +68,11 @@ function setup({ fail = false, failShare = false, guestLink = false } = {}) {
       db.lists = db.lists.map((l) => (l.list_id === listId ? { ...l, name } : l))
       return true
     },
+    updateNotes: async (listId: string, notes: string) => {
+      if (fail) return false
+      db.lists = db.lists.map((l) => (l.list_id === listId ? { ...l, notes } : l))
+      return true
+    },
     deleteList: async (listId: string) => {
       if (fail) return false
       db.lists = db.lists.filter((l) => l.list_id !== listId)
@@ -427,6 +432,20 @@ describe('whole bring lists', () => {
     expect(renamed.changed).toEqual([{ id: 'g', page: GRILLEN }])
     expect(await renamed.undo!()).toBe(true)
     expect(db.lists.map((l) => l.name)).toEqual(['Grillen', 'Silvester'])
+  })
+
+  it('have notes, which can be read, added to and taken back', async () => {
+    const { run } = setup()
+    const read = async () => (await run('read_bring_list', { list_id: 'g' })).result
+    expect(await read()).not.toContain('Notiz zur Liste')
+    await run('set_list_note', { list_id: 'g', note: 'Ab 18 Uhr' })
+
+    const added = await run('set_list_note', { list_id: 'g', note: 'Ab 18 Uhr, Hofweg 3' })
+    expect(await read()).toContain('Notiz zur Liste: Ab 18 Uhr, Hofweg 3\n')
+    expect(added.summary).toBe('✓ Notiz zur Liste Grillen')
+    expect(added.changed).toEqual([{ id: 'g', page: GRILLEN }])
+    expect(await added.undo!()).toBe(true)
+    expect(await read()).toContain('Notiz zur Liste: Ab 18 Uhr\n')
   })
 
   it('are deleted only after the card, which names what an undo does not bring back', async () => {
