@@ -11,9 +11,10 @@ import { assistantTools } from './tools'
 /**
  * Zwei Mitbringlisten: „Grillen“ mit Salat (3 gebraucht, Sam bringt 1) und
  * Wasser (1 gebraucht, Kim bringt 1 und hat es schon), und „Silvester“, leer.
- * Es fragt Kim; Sam ist ein Gast. `fail` lässt jedes Schreiben scheitern.
+ * Es fragt Kim; Sam ist ein Gast. `fail` lässt jedes Schreiben scheitern,
+ * `failShare` nur das Eintragen.
  */
-function setup({ fail = false, guestLink = false } = {}) {
+function setup({ fail = false, failShare = false, guestLink = false } = {}) {
   const people = [
     { participant_id: 'kim', list_id: 'g', name: 'Kim', user_id: 'me' },
     { participant_id: 'sam', list_id: 'g', name: 'Sam', user_id: null },
@@ -95,7 +96,7 @@ function setup({ fail = false, guestLink = false } = {}) {
       return true
     },
     updateMyShare: async (t: BringThing, patch: Partial<BringShare>) => {
-      if (fail || !find(t.thing_id)) return false
+      if (fail || failShare || !find(t.thing_id)) return false
       const before = mine(t) ?? share(t.thing_id, 'kim', { count: 0 })
       db.shares = [...db.shares.filter((s) => s !== before), { ...before, ...patch }]
       return true
@@ -197,6 +198,36 @@ describe('add_bring_things', () => {
     expect(db).toEqual(before)
   })
 
+  it('taking back a new thing keeps it when others have signed up for it since', async () => {
+    const { db, find, brings, run } = setup()
+    const outcome = await run('add_bring_things', {
+      list_id: 'g',
+      things: [{ name: 'Cola', i_bring: true }, { name: 'Eis' }],
+    })
+    const sam = db.shares.find((s) => s.participant_id === 'sam')!
+    db.shares.push({ ...sam, thing_id: 'new-Cola' }, { ...sam, thing_id: 'new-Eis' })
+
+    expect(await outcome.changes![0]!.undo()).toBe(true)
+    expect(brings('new-Cola')).toEqual({ sam: 1, kim: 0 })
+    // Hier gibt es nichts Eigenes zurückzunehmen.
+    expect(await outcome.changes![1]!.undo()).toBe(false)
+    expect(find('new-Eis')).toBeDefined()
+    expect(brings('new-Eis')).toEqual({ sam: 1 })
+  })
+
+  it('a new thing whose sign-up fails is reported as still missing, and can be taken back', async () => {
+    const { find, run } = setup({ failShare: true })
+    const outcome = await run('add_bring_things', {
+      list_id: 'g',
+      things: [{ name: 'Cola', quantity: 2, i_bring: true }],
+    })
+    expect(outcome.summary).toBe('✓ fehlt noch: 2× Cola (Grillen)')
+    expect(outcome.result).toContain('Fehlgeschlagen: den Nutzer bei Cola eintragen')
+
+    expect(await outcome.undo!()).toBe(true)
+    expect(find('new-Cola')).toBeUndefined()
+  })
+
   it('rejects an unknown list and reports what could not be saved', async () => {
     const unknown = await setup().run('add_bring_things', { list_id: 'x', things: [{ name: 'A' }] })
     expect(unknown).toMatchObject({ isError: true, result: expect.stringContaining('x') })
@@ -283,6 +314,14 @@ describe('check_my_bring_things', () => {
     expect(checked.summary).toBe('✓ besorgt: Wasser (Mein Einkauf, Grillen)')
     expect(await checked.undo!()).toBe(true)
     expect(mine('wasser')!.got).toBe(false)
+  })
+
+  it('leaves alone what is ticked off already, so that no undo unticks it', async () => {
+    const { mine, run } = setup()
+    const outcome = await run('check_my_bring_things', { thing_ids: ['wasser'] })
+    expect(outcome.result).toContain('Wasser: steht schon so da')
+    expect(outcome.undo).toBeUndefined()
+    expect(mine('wasser')!.got).toBe(true)
   })
 
   it('cannot tick off what only others bring', async () => {

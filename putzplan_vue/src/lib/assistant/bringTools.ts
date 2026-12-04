@@ -167,13 +167,23 @@ async function addThings(stores: Stores, input: Input): Promise<ToolOutcome> {
       }
     }
     const thing = sameThing(bring.thingsOf(listId), name)!
-    const remove = () => bring.deleteThing(thing)
+    /** Die neue Sache löschen; haben andere inzwischen zugesagt, nur den eigenen Anteil zurücknehmen. */
+    const remove = async (withdraw?: () => Promise<boolean>) => {
+      const promised = bring.sharesOf(thing).some((s) => s.count > 0 && !s.person.isMe)
+      if (!promised) return bring.deleteThing(thing)
+      return withdraw ? withdraw() : false
+    }
 
     if (iBring) {
       const had = bring.myShare(thing)?.count ?? 0
       const share = await changeMyShare(bring, list, thing, had + quantity, note)
-      if (share.ok) report.done(thing, share.line, before ? share.undo : remove)
-      else report.failed(name)
+      if (share.ok) report.done(thing, share.line, before ? share.undo : () => remove(share.undo))
+      else if (before) report.failed(name)
+      else {
+        // Die Sache steht trotzdem auf der Liste.
+        report.done(thing, `fehlt noch: ${label(name, quantity)} (${list.name})`, () => remove())
+        report.failed(`den Nutzer bei ${name} eintragen`)
+      }
       continue
     }
     if (note) await bring.updateThing(thing, { note })
@@ -181,7 +191,9 @@ async function addThings(stores: Stores, input: Input): Promise<ToolOutcome> {
     report.done(
       thing,
       `fehlt noch: ${withNote(needed, note)} (${list.name})`,
-      before ? () => bring.updateThing(thing, { need: before.need, note: before.note }) : remove,
+      before
+        ? () => bring.updateThing(thing, { need: before.need, note: before.note })
+        : () => remove(),
     )
   }
   return report.outcome()
@@ -239,8 +251,11 @@ async function checkMyThings(stores: Stores, input: Input): Promise<ToolOutcome>
       continue
     }
     const { list, thing } = found
-    if (!bring.myShare(thing)?.count) {
+    const mine = bring.myShare(thing)
+    if (!mine?.count) {
       report.hint(`${thing.name}: bringt der Nutzer nicht mit`)
+    } else if (mine.got === got) {
+      report.hint(`${thing.name}: steht schon so da`)
     } else if (await bring.updateMyShare(thing, { got })) {
       report.done(
         thing,
