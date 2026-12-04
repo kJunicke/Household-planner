@@ -119,7 +119,7 @@ const deleteList = async (id: string) => {
                 v-for="list in shownLists"
                 :key="list.list_id"
                 :class="['list-chip', list.list_id === listId && 'active', flashed(list.list_id)]"
-                @click="store.openList(list.list_id)"
+                @click="store.currentListId = list.list_id"
               >
                 <i
                   v-if="!guest && guestShareStore.shareFor('bring_list', list.list_id)"

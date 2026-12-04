@@ -41,9 +41,7 @@ let flashTimer: number | undefined
 type FollowStore = Pick<ReturnType<typeof useShoppingStore>, 'currentListId' | 'currentItemId'>
 
 /** Die offene Liste je Listenart; die Seite, die die App gerade zeigt. */
-type OpenLists = Record<'packing' | 'todo', { currentListId: string | null }> & {
-  readonly bring: { currentList: { list_id: string } | null }
-}
+type OpenLists = Readonly<Record<'packing' | 'todo' | 'bring', { currentListId: string | null }>>
 
 export function followApp(
   router: Router,
@@ -86,12 +84,7 @@ export function followApp(
     }
     const area = listsTab()
     if (!area) return null
-    const listId =
-      area === 'shopping'
-        ? shopping.currentListId
-        : area === 'bring'
-          ? lists.bring.currentList?.list_id
-          : lists[area].currentListId
+    const listId = area === 'shopping' ? shopping.currentListId : lists[area].currentListId
     return listId ? { area, listId } : null
   }
 

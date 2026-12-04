@@ -16,7 +16,7 @@ const ANIMALS = ['🦊', '🐻', '🐸', '🦉', '🐙', '🐝', '🦔', '🐧',
 const props = defineProps<{ listId: string }>()
 
 const store = useBringStore()
-store.openList(props.listId)
+store.currentListId = props.listId
 // Ein zweiter Gastlink desselben Haushalts: was er öffnet, fehlt noch im Store.
 onMounted(() => {
   if (store.loaded) void store.load()

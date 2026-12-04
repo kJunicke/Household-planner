@@ -115,9 +115,10 @@ export const useBringStore = defineStore('bring', () => {
   const currentList = computed(
     () => lists.value.find((l) => l.list_id === openListId.value) ?? lists.value[0] ?? null,
   )
-  const openList = (listId: string) => {
-    openListId.value = listId
-  }
+  const currentListId = computed({
+    get: () => currentList.value?.list_id ?? null,
+    set: (listId: string | null) => (openListId.value = listId),
+  })
 
   const thingsOf = (listId: string): BringThing[] =>
     sortThings(thingTable.rows.value.filter((t) => t.list_id === listId))
@@ -281,7 +282,7 @@ export const useBringStore = defineStore('bring', () => {
     // Die Teilnehmer hat die Datenbank mit der Liste angelegt.
     await load()
     listTable.put(data)
-    openList(data.list_id)
+    currentListId.value = data.list_id
     return data
   }
 
@@ -552,7 +553,7 @@ export const useBringStore = defineStore('bring', () => {
     load,
     lists,
     currentList,
-    openList,
+    currentListId,
     thingsOf,
     participantsOf,
     sharesOf,
