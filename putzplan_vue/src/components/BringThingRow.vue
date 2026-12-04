@@ -1,19 +1,25 @@
 <script setup lang="ts">
-/** Eine Sache der Mitbringliste: wie viel zugesagt ist, wer was mitbringt, „Ich +“ und „−“. */
+/** Eine Sache der Mitbringliste: wie viel zugesagt ist, wer was mitbringt, die Notizen, „Ich +“ und „−“. */
 import { computed } from 'vue'
 
 const props = defineProps<{
   name: string
+  note: string
   need: number
   total: number
   complete: boolean
   shares: {
     person: { id: string; name: string; symbol: string; color: string; isMe: boolean }
     count: number
+    note: string
   }[]
 }>()
 
-const emit = defineEmits<{ bump: [by: number] }>()
+const emit = defineEmits<{
+  bump: [by: number]
+  /** Fenster öffnen, mit `note` gleich in der eigenen Notiz. */
+  open: [note: boolean]
+}>()
 
 const others = computed(() => props.shares.filter((s) => s.count > 0 && !s.person.isMe))
 const mine = computed(() => props.shares.find((s) => s.count > 0 && s.person.isMe))
@@ -22,24 +28,30 @@ const counted = computed(() => props.need > 1 || props.total > 1)
 </script>
 
 <template>
-  <div class="thing">
+  <div class="thing" @click="emit('open', false)">
     <div class="info">
       <div>
         <span class="name">{{ name }}</span>
         <span v-if="counted" class="count" :class="{ complete }">{{ total }} von {{ need }}</span>
       </div>
+      <div v-if="note" class="who"><i class="bi bi-chat-left-text"></i> {{ note }}</div>
       <div v-for="share in others" :key="share.person.id" class="who">
         {{ share.person.symbol }}
         <b :style="{ color: share.person.color }">{{ share.person.name }}</b>
-        {{ counted ? `${share.count}×` : '' }}
+        {{ counted ? `${share.count}×` : '' }} {{ share.note }}
       </div>
-      <div v-if="mine" class="who">
-        {{ mine.person.symbol }}
-        <b :style="{ color: mine.person.color }">Du</b>
-        {{ counted ? `${mine.count}×` : '' }}
+      <div v-if="mine" class="who mine">
+        <span>
+          {{ mine.person.symbol }}
+          <b :style="{ color: mine.person.color }">Du</b>
+          {{ counted ? `${mine.count}×` : '' }}
+        </span>
+        <button class="my-note" :class="{ filled: mine.note }" @click.stop="emit('open', true)">
+          <i class="bi bi-pencil"></i> {{ mine.note || 'Notiz dazu…' }}
+        </button>
       </div>
     </div>
-    <div class="actions">
+    <div class="actions" @click.stop>
       <button
         v-if="mine"
         class="minus"
@@ -70,6 +82,7 @@ const counted = computed(() => props.need > 1 || props.total > 1)
   padding: 6px 2px;
   border-bottom: 1px solid rgba(36, 31, 26, 0.16);
   background: var(--pw-paper);
+  cursor: pointer;
 }
 .info {
   display: flex;
@@ -106,6 +119,29 @@ const counted = computed(() => props.need > 1 || props.total > 1)
 }
 .who b {
   font-weight: 700;
+}
+.mine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mine > span {
+  flex: none;
+}
+.my-note {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1.5px dashed rgba(36, 31, 26, 0.5);
+  background: none;
+  color: var(--pw-ink-soft);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.my-note.filled {
+  border-bottom-color: transparent;
+  color: var(--pw-ink);
 }
 .actions {
   display: flex;

@@ -1,6 +1,7 @@
 /**
  * Schreibt die Höhe des *Visual* Viewports in die globale CSS-Variable
- * `--visual-viewport-height` auf `<html>`.
+ * `--visual-viewport-height` auf `<html>`, und in `--visual-viewport-top`, wie
+ * weit ihn iOS für die Tastatur nach unten geschoben hat.
  *
  * Hintergrund: beim Öffnen der Bildschirmtastatur verkleinern Android und iOS
  * standardmäßig nur den Visual Viewport. Ein Modal, das sich am Layout-Viewport
@@ -18,6 +19,8 @@ export function useVisualViewportHeight() {
   const update = () => {
     const height = window.visualViewport?.height ?? window.innerHeight
     root.style.setProperty('--visual-viewport-height', `${Math.round(height)}px`)
+    const top = window.visualViewport?.offsetTop ?? 0
+    root.style.setProperty('--visual-viewport-top', `${Math.round(top)}px`)
   }
 
   update()

@@ -12,16 +12,27 @@ interface SectionThing {
  * noch“) oder unten („Vollständig“). Sie wechselt erst, wenn sich an ihren
  * Mengen eine Weile nichts getan hat, egal durch wen. Sonst rutschte die Zeile
  * beim schnellen Tippen weg und der nächste Tipp träfe die Sache darunter.
+ * Auch solange ihr Fenster offen ist, bleibt sie stehen.
  */
 export function createBringSections(delayMs = 2500) {
   const down = ref(new Set<string>())
   const known = new Map<string, SectionThing>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  let held: string | null = null
 
   const place = (id: string) => {
     timers.delete(id)
+    if (id === held) return
     if (known.get(id)?.complete) down.value.add(id)
     else down.value.delete(id)
+  }
+
+  const placeLater = (id: string) => {
+    clearTimeout(timers.get(id))
+    timers.set(
+      id,
+      setTimeout(() => place(id), delayMs),
+    )
   }
 
   const close = () => {
@@ -47,12 +58,14 @@ export function createBringSections(delayMs = 2500) {
         const before = known.get(thing.id)
         known.set(thing.id, thing)
         if (before && before.total === thing.total && before.need === thing.need) continue
-        clearTimeout(timers.get(thing.id))
-        timers.set(
-          thing.id,
-          setTimeout(() => place(thing.id), delayMs),
-        )
+        placeLater(thing.id)
       }
+    },
+    /** Das Fenster dieser Sache ist offen; `null`: keines mehr. */
+    hold(id: string | null) {
+      const before = held
+      held = id
+      if (before) placeLater(before)
     },
     close,
   }

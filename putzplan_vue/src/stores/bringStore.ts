@@ -1,6 +1,10 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js'
+import type {
+  PostgrestError,
+  RealtimeChannel,
+  RealtimePostgresChangesPayload,
+} from '@supabase/supabase-js'
 import type { BringList, BringParticipant, BringShare, BringThing } from '@/types/Bring'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
@@ -158,7 +162,7 @@ export const useBringStore = defineStore('bring', () => {
   const sharesOf = (thing: BringThing) =>
     participantsOf(thing.list_id).flatMap((person) => {
       const share = shareTable.find(shareKey(thing.thing_id, person.id))
-      return share ? [{ person, count: share.count }] : []
+      return share ? [{ person, count: share.count, note: share.note }] : []
     })
 
   // ---------------------------------------------------------------
@@ -280,18 +284,90 @@ export const useBringStore = defineStore('bring', () => {
   // Sachen und Anteile
   // ---------------------------------------------------------------
 
-  /** Anteile, an denen eigene Änderungen laufen: ihr Stand in der Datenbank, und ob schon eine scheiterte. */
-  const running = new Map<string, { saved: BringShare | undefined; failed: boolean }>()
+  /** Zeilen, an denen eigene Änderungen laufen: ihr Stand in der Datenbank, und ob schon eine scheiterte. */
+  const running = new Map<string, { saved: object | undefined; failed: boolean }>()
 
   /**
-   * Den eigenen Anteil ändern, sofort sichtbar; gespeichert werden nur die
-   * Felder in `patch`. Nach der letzten laufenden Änderung gilt der Stand der
-   * Datenbank, ob sie geklappt hat oder nicht.
+   * Eine Zeile ändern, sofort sichtbar. Nach der letzten laufenden Änderung gilt
+   * der Stand der Datenbank, ob sie geklappt hat oder nicht.
    */
+  const saveRow = async <T extends object>(
+    table: ReturnType<typeof liveTable<T>>,
+    key: string,
+    next: T,
+    write: () => PromiseLike<{ data: T | null; error: PostgrestError | null }>,
+  ): Promise<boolean> => {
+    const run = running.get(key) ?? { saved: table.find(key), failed: false }
+    running.set(key, run)
+
+    const ok = await runOptimistic({
+      entityId: key,
+      apply: () => {
+        table.put(next)
+        return next
+      },
+      commit: async () => {
+        const { data, error } = await write()
+        if (error) throw error
+        run.saved = data!
+      },
+      // Nicht je Änderung: ein späterer Tipp läuft womöglich noch.
+      revert: () => {},
+      onError: (error) => {
+        // Eine Meldung, auch wenn mehrere schnelle Tipps scheitern.
+        if (!run.failed) {
+          const taken = (error as PostgrestError).code === '23505'
+          toastStore.showToast(
+            taken ? 'Das steht schon auf der Liste' : 'Konnte nicht gespeichert werden',
+            'error',
+          )
+        }
+        run.failed = true
+      },
+    }).settled
+
+    if (!isInFlight(key)) {
+      running.delete(key)
+      if (run.saved) table.put(run.saved as T)
+      else table.drop(key)
+      // Vielleicht gibt es die Sache nicht mehr.
+      if (run.failed) void load()
+    }
+    return ok
+  }
+
+  /** Was für alle gilt: Name, gebrauchte Menge, Notiz. */
+  const updateThing = async (
+    thing: BringThing,
+    patch: Partial<Pick<BringThing, 'name' | 'need' | 'note'>>,
+  ): Promise<boolean> => {
+    const before = thingTable.find(thing.thing_id)
+    // Beim Löschen schließt ihr Fenster und speichert noch, was darin getippt ist.
+    if (!before) return false
+    return saveRow(thingTable, thing.thing_id, { ...before, ...patch }, () =>
+      supabase
+        .from('bring_things')
+        .update(patch)
+        .eq('thing_id', thing.thing_id)
+        .select()
+        .single<BringThing>(),
+    )
+  }
+
+  /** Eine Sache löschen, samt allem, was dafür zugesagt ist. */
+  const deleteThing = async (thing: BringThing): Promise<boolean> => {
+    const { error } = await supabase.from('bring_things').delete().eq('thing_id', thing.thing_id)
+    if (error) return failed('Konnte nicht gelöscht werden', error)
+    thingTable.drop(thing.thing_id)
+    return true
+  }
+
+  /** Den eigenen Anteil ändern; gespeichert werden nur die Felder in `patch`. */
   const updateMyShare = async (
     thing: BringThing,
     patch: Partial<Pick<BringShare, 'count' | 'note' | 'got'>>,
   ): Promise<boolean> => {
+    if (!thingTable.find(thing.thing_id)) return false
     const participantId = myParticipantId(thing.list_id)
     if (!participantId) return failed('Du bist auf dieser Liste noch nicht dabei', thing.list_id)
     const ids = {
@@ -301,45 +377,20 @@ export const useBringStore = defineStore('bring', () => {
       household_id: thing.household_id,
     }
     const key = shareKey(thing.thing_id, participantId)
-    const before = shareTable.find(key)
-    const run = running.get(key) ?? { saved: before, failed: false }
-    running.set(key, run)
-
-    const ok = await runOptimistic({
-      entityId: key,
-      apply: () => {
-        shareTable.put({
-          ...(before ?? { ...ids, count: 0, note: '', got: false, updated_at: '' }),
-          ...patch,
-        })
-        return ids
-      },
-      commit: async () => {
-        const { data, error } = await supabase
-          .from('bring_shares')
-          .upsert({ ...ids, ...patch }, { onConflict: 'thing_id,participant_id' })
-          .select()
-          .single<BringShare>()
-        if (error) throw error
-        run.saved = data
-      },
-      // Nicht je Änderung: ein späterer Tipp läuft womöglich noch.
-      revert: () => {},
-      onError: () => {
-        // Eine Meldung, auch wenn mehrere schnelle Tipps scheitern.
-        if (!run.failed) toastStore.showToast('Konnte nicht gespeichert werden', 'error')
-        run.failed = true
-      },
-    }).settled
-
-    if (!isInFlight(key)) {
-      running.delete(key)
-      if (run.saved) shareTable.put(run.saved)
-      else shareTable.drop(key)
-      // Vielleicht gibt es die Sache nicht mehr.
-      if (run.failed) void load()
+    const before = shareTable.find(key) ?? {
+      ...ids,
+      count: 0,
+      note: '',
+      got: false,
+      updated_at: '',
     }
-    return ok
+    return saveRow(shareTable, key, { ...before, ...patch }, () =>
+      supabase
+        .from('bring_shares')
+        .upsert({ ...ids, ...patch }, { onConflict: 'thing_id,participant_id' })
+        .select()
+        .single<BringShare>(),
+    )
   }
 
   /** „Ich +“ und „−“: so viel mehr oder weniger bringe ich mit. */
@@ -395,11 +446,15 @@ export const useBringStore = defineStore('bring', () => {
     currentList,
     openList,
     thingsOf,
+    participantsOf,
     sharesOf,
     createList,
     renameList,
     deleteList,
     addThing,
     bumpMyCount,
+    updateMyShare,
+    updateThing,
+    deleteThing,
   }
 })

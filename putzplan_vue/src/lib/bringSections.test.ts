@@ -61,4 +61,18 @@ describe('Abschnitte „Fehlt noch“ und „Vollständig“', () => {
     vi.advanceTimersByTime(2500)
     expect(sections.isDown('baguette')).toBe(true)
   })
+
+  it('lässt eine Zeile an ihrem Platz, solange ihr Fenster offen ist', () => {
+    const sections = createBringSections()
+    sections.open([thing('becher', 0, 20)])
+    sections.hold('becher')
+    sections.update([thing('becher', 20, 20)])
+    vi.advanceTimersByTime(60_000)
+    expect(sections.isDown('becher')).toBe(false)
+    sections.hold(null)
+    vi.advanceTimersByTime(2499)
+    expect(sections.isDown('becher')).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(sections.isDown('becher')).toBe(true)
+  })
 })
