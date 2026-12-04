@@ -1,5 +1,8 @@
 import { ref } from 'vue'
 
+/** So lange muss an einer Sache Ruhe sein, bevor sie den Abschnitt wechselt. */
+const SETTLE_MS = 2500
+
 interface SectionThing {
   id: string
   total: number
@@ -14,7 +17,7 @@ interface SectionThing {
  * beim schnellen Tippen weg und der nächste Tipp träfe die Sache darunter.
  * Auch solange ihr Fenster offen ist, bleibt sie stehen.
  */
-export function createBringSections(delayMs = 2500) {
+export function createBringSections() {
   const down = ref(new Set<string>())
   const known = new Map<string, SectionThing>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -31,7 +34,7 @@ export function createBringSections(delayMs = 2500) {
     clearTimeout(timers.get(id))
     timers.set(
       id,
-      setTimeout(() => place(id), delayMs),
+      setTimeout(() => place(id), SETTLE_MS),
     )
   }
 

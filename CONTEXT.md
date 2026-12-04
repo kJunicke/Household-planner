@@ -242,7 +242,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 - Immer **genau eine** Aufgabe; hat ein **Eselsohr** und lässt sich **abreißen**.
 
 ### langer Zettel
-- Papier, auf dem eine **Liste** steht (Einkauf, Packliste, To-do) — nicht die Liste selbst, sondern ihre Hülle: Kante, Linien, Kopfzeile.
+- Papier, auf dem eine **Liste** steht (Einkauf, Packliste, To-do, **Mitbringliste**) — nicht die Liste selbst, sondern ihre Hülle: Kante, Linien, Kopfzeile.
 - Trägt **viele** Einträge, hat kein Eselsohr, wird nicht abgerissen.
 - Gegenbegriff zum **Zettel**: Aufgabe an der Wand vs. Liste auf einem Screen — gleiche Papier-Optik, weder Inhalt noch Gesten geteilt.
 
