@@ -24,6 +24,7 @@ import CategoryRail from '@/components/CategoryRail.vue'
 import CategoryCreateModal from '@/components/CategoryCreateModal.vue'
 import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import ListAddBar from '@/components/ListAddBar.vue'
+import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
@@ -126,11 +127,6 @@ const touchCategory = (key: string) => {
 // Focus the number field the moment it appears.
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
 
-// --- Notes ------------------------------------------------------------------
-const notesOpen = ref(false)
-const notesDraft = ref('')
-const notesFocused = ref(false)
-
 watch(
   () => store.currentListId,
   () => {
@@ -143,17 +139,6 @@ watch(
     doneOpen.value = new Set()
     undampedCategories.value = new Set()
     clearAllGrace()
-    notesDraft.value = store.currentList?.notes ?? ''
-    notesOpen.value = false
-  },
-)
-
-watch(
-  () => store.currentList?.notes,
-  (notes) => {
-    // Don't stomp on the user's in-progress edit when a realtime update arrives.
-    if (notesFocused.value) return
-    notesDraft.value = notes ?? ''
   },
 )
 
@@ -558,14 +543,6 @@ const setDropEl = (key: string, el: unknown) => {
   bindDrag(key, el instanceof HTMLElement ? el : null)
 }
 
-// --- Notes ------------------------------------------------------------------
-const saveNotes = () => {
-  notesFocused.value = false
-  if (!store.currentListId) return
-  if ((store.currentList?.notes ?? '') === notesDraft.value.trim()) return
-  store.updateNotes(store.currentListId, notesDraft.value)
-}
-
 // Reset is reachable whenever ANY progress exists — including partial stepper
 // counts on items that never reached "packed" (packed_count decoupled from packed).
 const hasPacked = computed(() => store.currentListItems.some((i) => i.packed || i.packed_count > 0))
@@ -592,7 +569,6 @@ onMounted(async () => {
   await store.loadLists()
   await store.loadItems()
   await store.loadCategories()
-  notesDraft.value = store.currentList?.notes ?? ''
   store.subscribe()
   if (!props.guest) void guestShareStore.load()
 })
@@ -690,28 +666,16 @@ onUnmounted(() => {
           </div>
 
           <!-- Listen-Notiz -->
-          <div v-if="!guest || notesDraft.trim()" class="notes-block">
-            <button class="notes-toggle" @click="notesOpen = !notesOpen">
-              <i class="bi me-1" :class="labels.notesIcon"></i>
-              <span class="notes-title">{{ labels.notesTitle }}</span>
-              <span v-if="!notesOpen && notesDraft.trim()" class="notes-preview">
-                {{ notesDraft.trim() }}
-              </span>
-              <i class="bi ms-auto" :class="notesOpen ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-            </button>
-            <div v-if="notesOpen" class="notes-body">
-              <textarea
-                v-model="notesDraft"
-                class="form-control"
-                rows="3"
-                maxlength="5000"
-                :placeholder="labels.notesPlaceholder"
-                :readonly="guest"
-                @focus="notesFocused = true"
-                @blur="saveNotes"
-              ></textarea>
-            </div>
-          </div>
+          <ListNotes
+            :key="store.currentListId"
+            :list-id="store.currentListId"
+            :notes="store.currentList?.notes"
+            :icon="labels.notesIcon"
+            :title="labels.notesTitle"
+            :placeholder="labels.notesPlaceholder"
+            :readonly="guest"
+            :save="store.updateNotes"
+          />
 
           <!-- Loading Skeleton -->
           <div v-if="store.isLoading && store.items.length === 0" class="skeleton-loading">
@@ -1214,41 +1178,6 @@ onUnmounted(() => {
   transition: width 0.3s ease;
 }
 
-/* ---- Notes ---- */
-.notes-block {
-  background: var(--color-background-elevated);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--spacing-md);
-  overflow: hidden;
-}
-.notes-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: none;
-  border: none;
-  color: var(--color-text-secondary);
-  font-size: var(--font-sm);
-  cursor: pointer;
-  text-align: left;
-}
-.notes-title {
-  font-weight: 600;
-  flex-shrink: 0;
-}
-.notes-preview {
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.notes-body {
-  padding: 0 var(--spacing-md) var(--spacing-md);
-}
-
 /* ---- Body + fixed bottom-right quick-nav rail ---- */
 .checklist-body {
   position: relative;
@@ -1642,12 +1571,6 @@ onUnmounted(() => {
 }
 :root[data-design='pinnwand'] .progress-fill {
   border-radius: 0;
-}
-/* `--color-text-muted` ist unter Pinnwand auf `--pw-free` umgelegt — auf
-   Papier nur ~3,3:1 (siehe `pinnwand.css`, Platzhalter-Regel). Derselbe
-   Tausch wie dort: `--pw-ink-soft` erreicht ~8,9:1. */
-:root[data-design='pinnwand'] .notes-preview {
-  color: var(--pw-ink-soft);
 }
 /* Derselbe Tausch, derselbe Befund: `.reset-inline-btn` erbt sonst ebenfalls
    `--color-text-muted` (= `--pw-free`), auf Papier nur ~3,6:1. */
