@@ -1,8 +1,8 @@
 /**
- * Was ein **Gastlink** öffnet (→ CONTEXT.md § Gastlink): eine der drei
- * Listenarten oder einen Topf für einen Anlass (nie den Haushaltstopf).
+ * Was ein **Gastlink** öffnet (→ CONTEXT.md § Gastlink): eine Liste
+ * oder einen Topf für einen Anlass (nie den Haushaltstopf).
  */
-export type GuestShareKind = 'shopping_list' | 'packing_list' | 'todo_list' | 'pot'
+export type GuestShareKind = 'shopping_list' | 'packing_list' | 'todo_list' | 'bring_list' | 'pot'
 
 /**
  * Freigabe eines Ziels per Gastlink. Tabelle `guest_shares`, Migration

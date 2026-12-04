@@ -1,6 +1,6 @@
 /**
- * Wer ein **Gast** in einem Topf ist (CONTEXT.md § Gast; ADR-0006): die
- * gewählte Teilnehmer-Kennung, je Topf im Browser gemerkt. Niemand prüft sie —
+ * Wer ein **Gast** in einem Topf oder auf einer Mitbringliste ist (CONTEXT.md § Gast; ADR-0006): die
+ * gewählte Teilnehmer-Kennung, je Ziel im Browser gemerkt. Niemand prüft sie —
  * Vertrauensbasis. Ist sie vergessen oder gibt es den Teilnehmer nicht mehr,
  * wählt der Gast neu.
  *
@@ -9,17 +9,17 @@
  */
 type GuestStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-const key = (potId: string) => `putzplan.guest.participant.${potId}`
+const key = (targetId: string) => `putzplan.guest.participant.${targetId}`
 
-/** Gemerkte Kennung, wenn sie noch zu einem Teilnehmer des Topfs gehört. */
+/** Gemerkte Kennung, wenn sie noch zu einem Teilnehmer gehört. */
 export function rememberedGuestParticipant(
   storage: GuestStorage,
-  potId: string,
+  targetId: string,
   participantIds: readonly string[],
 ): string | null {
   let id: string | null
   try {
-    id = storage.getItem(key(potId))
+    id = storage.getItem(key(targetId))
   } catch {
     return null
   }
@@ -28,11 +28,11 @@ export function rememberedGuestParticipant(
 
 export function rememberGuestParticipant(
   storage: GuestStorage,
-  potId: string,
+  targetId: string,
   participantId: string,
 ): void {
   try {
-    storage.setItem(key(potId), participantId)
+    storage.setItem(key(targetId), participantId)
   } catch {
     // Nicht gemerkt — beim nächsten Öffnen wählt der Gast neu.
   }

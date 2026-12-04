@@ -26,6 +26,7 @@ import { createRecheckLimiter } from '@/lib/recheckLimiter'
 import ShoppingView from './ShoppingView.vue'
 import PackingView from './PackingView.vue'
 import TodoView from './TodoView.vue'
+import GuestBringList from '@/components/GuestBringList.vue'
 import GuestPot from '@/components/GuestPot.vue'
 
 type GuestState = 'opening' | 'ready' | 'no-link' | 'member' | GuestFailure
@@ -78,12 +79,12 @@ const message = computed(() =>
 
 const canRetry = (s: GuestState) => s === 'offline' || s === 'error' || s === 'busy'
 
-const listStore = (k: Exclude<GuestShareKind, 'pot'>) =>
-  k === 'shopping_list'
-    ? useShoppingStore()
-    : k === 'packing_list'
-      ? usePackingStore()
-      : useTodoStore()
+/** Stores, die die geteilte Liste aufschlagen; Topf und Mitbringliste bekommen ihre Kennung direkt. */
+const checklistStores: Partial<Record<GuestShareKind, () => { currentListId: string | null }>> = {
+  shopping_list: useShoppingStore,
+  packing_list: usePackingStore,
+  todo_list: useTodoStore,
+}
 
 /** Löst den Link ein; liefert die Freigabe oder setzt den Fehlerzustand. */
 const redeem = async (secret: string): Promise<RedeemedGuestLink | null> => {
@@ -127,7 +128,8 @@ const open = async () => {
   if (!row) return
 
   householdStore.enterGuestHousehold(row.household_id, row.household_name)
-  if (row.target_kind !== 'pot') listStore(row.target_kind).currentListId = row.target_id
+  const checklistStore = checklistStores[row.target_kind]?.()
+  if (checklistStore) checklistStore.currentListId = row.target_id
   targetId.value = row.target_id
   householdName.value = row.household_name
   kind.value = row.target_kind
@@ -219,6 +221,7 @@ onUnmounted(() => {
         <ShoppingView v-if="kind === 'shopping_list'" guest />
         <PackingView v-else-if="kind === 'packing_list'" guest />
         <TodoView v-else-if="kind === 'todo_list'" guest />
+        <GuestBringList v-else-if="kind === 'bring_list'" :key="targetId" :list-id="targetId" />
         <GuestPot v-else :pot-id="targetId" />
       </div>
       <Teleport to="body">

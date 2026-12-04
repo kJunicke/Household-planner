@@ -5,6 +5,7 @@ import type { BringList, BringParticipant, BringShare, BringThing } from '@/type
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
 import { onSessionEnd } from '@/lib/sessionEnd'
+import { rememberGuestParticipant, rememberedGuestParticipant } from '@/lib/guestIdentity'
 import { isInFlight, runOptimistic } from '@/lib/optimistic'
 import { mergeLoadedRows, type ChangeDuringLoad } from '@/lib/rowMerge'
 import { sameThing, sortThings, withCount } from '@/lib/bringRules'
@@ -117,8 +118,30 @@ export const useBringStore = defineStore('bring', () => {
   const thingsOf = (listId: string): BringThing[] =>
     sortThings(thingTable.rows.value.filter((t) => t.list_id === listId))
 
-  /** Der eigene Teilnehmer auf einer Liste, falls man einer ist. */
+  // Der Browser-Speicher ist nicht reaktiv: jede Wahl zählt hoch, damit die Anzeigen neu rechnen.
+  const guestChoices = ref(0)
+
+  /** Gast: „Das bin ich“. */
+  const chooseGuestParticipant = (listId: string, participantId: string) => {
+    rememberGuestParticipant(localStorage, listId, participantId)
+    guestChoices.value++
+  }
+
+  /**
+   * Der eigene Teilnehmer auf einer Liste, falls man einer ist: bei Mitgliedern
+   * über das Konto, bei Gästen, wen sie gewählt haben.
+   */
   const myParticipantId = (listId: string): string | null => {
+    if (authStore.isGuest) {
+      void guestChoices.value
+      return rememberedGuestParticipant(
+        localStorage,
+        listId,
+        participantTable.rows.value
+          .filter((p) => p.list_id === listId)
+          .map((p) => p.participant_id),
+      )
+    }
     const userId = authStore.user?.id
     if (!userId) return null
     return (
@@ -151,6 +174,7 @@ export const useBringStore = defineStore('bring', () => {
         symbol: p.symbol,
         color: NAME_COLORS[index % NAME_COLORS.length]!,
         isMe: p.participant_id === me,
+        isMember: p.user_id !== null,
       }))
   }
 
@@ -276,6 +300,25 @@ export const useBringStore = defineStore('bring', () => {
     return true
   }
 
+  /** Gast: sich mit Name und Tier eintragen. */
+  const joinAsGuest = async (listId: string, name: string, symbol: string): Promise<boolean> => {
+    const { data, error } = await supabase.rpc('join_bring_list_as_guest', {
+      p_list_id: listId,
+      p_name: name.trim(),
+      p_symbol: symbol,
+    })
+    if (error?.code === '23505') {
+      // Gerade vergeben: mit den neuen Teilnehmern erklärt es die Namenswahl.
+      await load()
+      return false
+    }
+    if (error) return failed('Eintragen hat nicht geklappt', error)
+    const participant = data as BringParticipant
+    participantTable.put(participant)
+    chooseGuestParticipant(listId, participant.participant_id)
+    return true
+  }
+
   // ---------------------------------------------------------------
   // Sachen und Anteile
   // ---------------------------------------------------------------
@@ -391,11 +434,15 @@ export const useBringStore = defineStore('bring', () => {
 
   return {
     loaded,
+    load,
     lists,
     currentList,
     openList,
     thingsOf,
     sharesOf,
+    participantsOf,
+    chooseGuestParticipant,
+    joinAsGuest,
     createList,
     renameList,
     deleteList,

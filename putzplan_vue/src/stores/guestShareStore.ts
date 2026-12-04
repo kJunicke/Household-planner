@@ -14,6 +14,7 @@ const TARGET_TABLES: Record<GuestShareKind, { table: string; idColumn: string }>
   shopping_list: { table: 'shopping_lists', idColumn: 'list_id' },
   packing_list: { table: 'packing_lists', idColumn: 'list_id' },
   todo_list: { table: 'todo_lists', idColumn: 'list_id' },
+  bring_list: { table: 'bring_lists', idColumn: 'list_id' },
   pot: { table: 'pots', idColumn: 'pot_id' },
 }
 
