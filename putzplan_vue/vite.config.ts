@@ -48,23 +48,28 @@ function buildStamp(): { commit: string; time: string } {
 const stamp = buildStamp()
 
 /**
- * Legt die App zusätzlich als `gast/index.html` ab. GitHub Pages hat keinen
- * SPA-Rückfall: ein Gastlink auf einen erfundenen Pfad wäre in einem
- * frischen Browser (noch kein Service Worker) eine 404. Unter `gast/` liegt so
- * eine echte Datei; den Rest erledigt der Router (`/gast` → Gastansicht).
+ * Legt die App zusätzlich unter jedem Pfad ab, auf den ein Link von außen
+ * zeigt: `gast/` (Gastlink) und `passwort-neu/` (Mail „Passwort
+ * zurücksetzen“). GitHub Pages hat keinen SPA-Rückfall: ein erfundener Pfad
+ * wäre in einem frischen Browser (noch kein Service Worker) eine 404. So liegt
+ * dort eine echte `index.html`; den Rest erledigt der Router.
  * Die Asset-Pfade sind absolut (`base`), dieselbe Datei läuft auch dort.
  */
-function guestPage(): Plugin {
+const LINKED_PAGES = ['gast', 'passwort-neu']
+
+function linkedPages(): Plugin {
   return {
-    name: 'guest-page',
+    name: 'linked-pages',
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
       const index = bundle['index.html']
       if (index?.type !== 'asset') {
-        this.error('guest-page: index.html fehlt im Bundle')
+        this.error('linked-pages: index.html fehlt im Bundle')
       }
-      this.emitFile({ type: 'asset', fileName: 'gast/index.html', source: index.source })
+      for (const page of LINKED_PAGES) {
+        this.emitFile({ type: 'asset', fileName: `${page}/index.html`, source: index.source })
+      }
     }
   }
 }
@@ -166,7 +171,7 @@ export default defineConfig(({ command }) => ({
   plugins: [
     vue(),
     vueDevTools(),
-    guestPage(),
+    linkedPages(),
     devLogins(),
     VitePWA({
       registerType: 'autoUpdate',

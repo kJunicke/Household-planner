@@ -21,6 +21,17 @@ const password = ref('')
 const errorMessage = ref('')
 const isLoading = ref(false)
 
+// „Passwort vergessen?“ ist dasselbe Formular ohne Passwortfeld: die schon
+// getippte Adresse bleibt stehen.
+const forgotMode = ref(false)
+const resetSent = ref(false)
+
+const setForgotMode = (on: boolean) => {
+  forgotMode.value = on
+  resetSent.value = false
+  errorMessage.value = ''
+}
+
 const handleLogin = async () => {
   errorMessage.value = ''
   isLoading.value = true
@@ -38,6 +49,20 @@ const handleLogin = async () => {
   }
 }
 
+const handleResetRequest = async () => {
+  errorMessage.value = ''
+  isLoading.value = true
+  const result = await authStore.requestPasswordReset(email.value)
+  isLoading.value = false
+  if (result.success) {
+    resetSent.value = true
+  } else {
+    errorMessage.value = result.error || 'Mail konnte nicht verschickt werden'
+  }
+}
+
+const handleSubmit = () => (forgotMode.value ? handleResetRequest() : handleLogin())
+
 const loginAs = (login: DevLogin) => {
   email.value = login.email
   password.value = login.password
@@ -51,15 +76,25 @@ const loginAs = (login: DevLogin) => {
       <div class="auth-card">
         <div class="card-body">
           <BrandLogo size="lg" class="auth-brand" />
-          <h1 class="auth-title">Login</h1>
-          <p class="auth-subtitle">Willkommen zurück! Melde dich an, um fortzufahren.</p>
+          <h1 class="auth-title">{{ forgotMode ? 'Passwort vergessen' : 'Login' }}</h1>
+          <p class="auth-subtitle">
+            <template v-if="forgotMode">
+              Wir schicken dir einen Link, mit dem du ein neues Passwort setzt.
+            </template>
+            <template v-else>Willkommen zurück! Melde dich an, um fortzufahren.</template>
+          </p>
 
           <!-- Error Alert -->
           <div v-if="errorMessage" class="alert alert-danger" role="alert">
             {{ errorMessage }}
           </div>
 
-          <form @submit.prevent="handleLogin" class="auth-form">
+          <div v-if="resetSent" class="alert alert-success" role="status">
+            Wenn es zu {{ email }} ein Konto gibt, ist die Mail unterwegs. Der Link darin gilt eine
+            Stunde.
+          </div>
+
+          <form v-else @submit.prevent="handleSubmit" class="auth-form">
             <div class="form-group">
               <label class="form-label">E-Mail</label>
               <input
@@ -72,7 +107,7 @@ const loginAs = (login: DevLogin) => {
               />
             </div>
 
-            <div class="form-group">
+            <div v-if="!forgotMode" class="form-group">
               <label class="form-label">Passwort</label>
               <input
                 type="password"
@@ -86,18 +121,26 @@ const loginAs = (login: DevLogin) => {
 
             <button type="submit" class="btn btn-primary w-100" :disabled="isLoading">
               <span v-if="isLoading">Lädt...</span>
-              <span v-else>Anmelden</span>
+              <span v-else>{{ forgotMode ? 'Link schicken' : 'Anmelden' }}</span>
             </button>
           </form>
 
-          <DevLoginButtons v-if="DevLoginButtons" :disabled="isLoading" @login="loginAs" />
+          <p class="forgot-link">
+            <a href="#" class="auth-link" @click.prevent="setForgotMode(!forgotMode)">
+              {{ forgotMode ? 'Zurück zum Login' : 'Passwort vergessen?' }}
+            </a>
+          </p>
 
-          <div class="auth-footer">
-            <p>
-              Noch kein Account?
-              <router-link to="/register" class="auth-link"> Hier registrieren </router-link>
-            </p>
-          </div>
+          <template v-if="!forgotMode">
+            <DevLoginButtons v-if="DevLoginButtons" :disabled="isLoading" @login="loginAs" />
+
+            <div class="auth-footer">
+              <p>
+                Noch kein Account?
+                <router-link to="/register" class="auth-link"> Hier registrieren </router-link>
+              </p>
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -108,5 +151,13 @@ const loginAs = (login: DevLogin) => {
 .auth-brand {
   justify-content: center;
   margin-bottom: var(--spacing-md);
+}
+
+/* Gehört zum Formular darüber: .auth-form hält unten schon viel Abstand, den
+   zieht der negative Rand ein Stück zurück. */
+.forgot-link {
+  text-align: center;
+  margin: calc(-1 * var(--spacing-sm)) 0 var(--spacing-lg);
+  font-size: 0.9375rem;
 }
 </style>

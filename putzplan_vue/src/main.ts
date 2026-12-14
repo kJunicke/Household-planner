@@ -72,4 +72,19 @@ watch(
   },
 )
 
+// Der Supabase-Client meldet PASSWORD_RECOVERY, sobald er beim Start eine
+// Wiederherstellungssitzung aus dem Anker liest — womöglich schon vor dieser
+// Zeile, darum `immediate`. Landet der Link nicht auf `passwort-neu/` (Redirect
+// URL nicht freigegeben, Supabase nimmt die Site URL), käme man sonst
+// angemeldet auf die Wand, ohne je ein neues Passwort setzen zu können.
+watch(
+  () => authStore.passwordRecovery,
+  async (recovering) => {
+    if (recovering && router.currentRoute.value.name !== 'password-new') {
+      await router.replace({ name: 'password-new' })
+    }
+  },
+  { immediate: true },
+)
+
 app.mount('#app')

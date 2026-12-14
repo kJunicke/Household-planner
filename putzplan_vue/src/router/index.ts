@@ -54,6 +54,13 @@ const router = createRouter({
       component: () => import('../views/RegisterView.vue'),
     },
     {
+      // Ziel der Mail „Passwort zurücksetzen“ (lib/passwordReset.ts); wie
+      // `gast/` eine echte Datei im Build.
+      path: '/passwort-neu',
+      name: 'password-new',
+      component: () => import('../views/PasswordNewView.vue'),
+    },
+    {
       // Gastansicht (CONTEXT.md § Gast). Das Geheimnis steht im Anker
       // (`/gast/#…`, siehe lib/guestLink.ts); `gast/index.html` liegt als
       // echte Datei im Build, damit Pages den Pfad ohne SPA-Rückfall ausliefert.
@@ -81,6 +88,10 @@ router.beforeEach((to) => {
     return to.name === 'guest' ? true : { name: 'guest' }
   }
   if (to.name === 'guest') return true
+
+  // Neues Passwort: ohne Sitzung zeigt die Seite selbst, dass der Link nicht
+  // mehr gilt; mit Sitzung braucht sie keinen Haushalt.
+  if (to.name === 'password-new') return true
 
   // 1. Wenn nicht eingeloggt → zu /login
   if (!authStore.user && to.name !== 'login' && to.name !== 'register') {

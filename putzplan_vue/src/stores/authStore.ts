@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { defineStore } from 'pinia'
 import { useToastStore } from './toastStore'
 import { endSession } from '@/lib/sessionEnd'
+import { passwordResetRedirect } from '@/lib/passwordReset'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -14,6 +15,13 @@ export const useAuthStore = defineStore('auth', () => {
    * Haushaltsmitglied; der Router hält ihn in der Gastansicht.
    */
   const isGuest = computed(() => user.value?.is_anonymous === true)
+
+  /**
+   * Die Sitzung kam über einen Link „Passwort zurücksetzen“. main.ts schickt
+   * dann auf „Neues Passwort“, auch wenn Supabase den Link nicht dorthin,
+   * sondern auf die Site URL geleitet hat.
+   */
+  const passwordRecovery = ref(false)
 
   /**
    * Setzt `user`/`session` aus einer Supabase-Sitzung (Listener und logout).
@@ -84,6 +92,32 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * Schickt die Mail „Passwort zurücksetzen“. Supabase antwortet auch für eine
+   * unbekannte Adresse mit Erfolg, damit sich Konten nicht erfragen lassen.
+   */
+  async function requestPasswordReset(email: string) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: passwordResetRedirect(window.location.origin, import.meta.env.BASE_URL),
+    })
+    if (error) {
+      console.error('Fehler beim Anfordern des Zurücksetzens:', error.message)
+      return { success: false, error: error.message }
+    }
+    return { success: true }
+  }
+
+  /** Setzt das Passwort des angemeldeten Kontos, auch in der Wiederherstellungssitzung. */
+  async function updatePassword(password: string) {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) {
+      console.error('Fehler beim Setzen des Passworts:', error.message)
+      return { success: false, error: error.message }
+    }
+    passwordRecovery.value = false
+    return { success: true }
+  }
+
+  /**
    * Anonym anmelden, um einen Gastlink einzulösen. Wirft den Fehler weiter:
    * die Gastansicht ordnet ihn selbst ein (`guestFailure`) und zeigt eine
    * eigene Meldung statt eines Toasts.
@@ -114,7 +148,8 @@ export const useAuthStore = defineStore('auth', () => {
     // Ohne diesen Listener bliebe der Store auf dem Stand vom App-Start stehen.
     if (!authListenerRegistered) {
       authListenerRegistered = true
-      supabase.auth.onAuthStateChange((_event, newSession) => {
+      supabase.auth.onAuthStateChange((event, newSession) => {
+        if (event === 'PASSWORD_RECOVERY') passwordRecovery.value = true
         applySession(newSession)
       })
     }
@@ -123,11 +158,14 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     session,
     isGuest,
+    passwordRecovery,
     signInAsGuest,
     leaveGuestSession,
     login,
     logout,
     register,
+    requestPasswordReset,
+    updatePassword,
     initializeAuth,
   }
 })
