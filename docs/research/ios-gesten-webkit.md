@@ -888,6 +888,9 @@ Thema **keine gepflegte Apple-Dokumentation** gibt.
     `overscroll-behavior` genau so einen Layer-abhängigen Ausfall. Das ist eine
     **Vermutung**, kein Beleg — aber ein billiger Test: `will-change` einmal
     entfernen und das Abreißen erneut probieren.
+    *Nachtrag:* `will-change` ist inzwischen von `.zettel` entfernt, weil der
+    gedreht gerasterte Zettel auf Bildschirmen mit 1 Gerätepixel je CSS-Pixel
+    unscharf war. Das Abreißen auf echtem iPhone ist damit ohne den Layer zu prüfen.
 19. **`@contextmenu.prevent` behalten.** Für die Notwendigkeit gibt es keine
     Primärquelle → **DOKUMENTATION SCHWEIGT**; die Maßnahme ist folgenlos, wenn
     sie überflüssig ist, und der Zettel ist ein Knopf ohne Kontextmenü-Aufgabe.

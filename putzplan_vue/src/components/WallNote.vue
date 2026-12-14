@@ -1322,7 +1322,10 @@ const handlePostponeConfirm = async (targetDate: string) => {
   padding: 5px 7px 0 7px;
   min-height: 44px;
   text-align: left;
-  will-change: transform;
+  /* Kein `will-change: transform`: damit rastert der Browser den Zettel einmal
+     und dreht dann das Bild — auf Bildschirmen mit 1 Gerätepixel je CSS-Pixel
+     (Laptop, Desktop) werden Schrift und Kanten dadurch sichtbar unscharf.
+     Für Ziehen und Abreißen legt der Browser die Ebene von selbst an. */
   /* Ohne das ist der Long-Press auf einem Zettel nicht bedienbar:
      ein langes Drücken auf Text startet auf dem Telefon die native
      Textauswahl samt Lupe und Kontextleiste. Der Browser nimmt dabei die Geste
