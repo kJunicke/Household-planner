@@ -1,10 +1,15 @@
 <script setup lang="ts">
 /**
- * Fenster zu einer Sache der Mitbringliste: der eigene Teil, darunter, was für
- * alle gilt. Den Teil der anderen zeigt es nicht. Jede Änderung gilt sofort.
+ * Fenster zu einer Sache der Mitbringliste: der eigene Teil, darunter der Teil
+ * jedes anderen Teilnehmers, zuletzt, was für alle gilt. Jede Änderung gilt
+ * sofort.
+ *
+ * Auch der Teil der anderen ist änderbar, mit Absicht: die Liste läuft auf
+ * Vertrauensbasis (CONTEXT.md § Mitbringliste), jeder darf für jeden eintragen.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CountStepper from '@/components/CountStepper.vue'
+import { withCount } from '@/lib/bringRules'
 import { BRING_NOTE_MAX_LENGTH, BRING_THING_NAME_MAX_LENGTH } from '@/lib/limits'
 import { useBringStore } from '@/stores/bringStore'
 import type { BringThing } from '@/types/Bring'
@@ -28,6 +33,25 @@ const myNote = computed({
   get: () => mine.value?.note ?? '',
   set: (note) => void store.updateMyShare(props.thing, { note }),
 })
+
+/** Alle anderen Teilnehmer, auch ohne Anteil: so lässt sich jemand neu eintragen. */
+const others = computed(() =>
+  store
+    .participantsOf(props.thing.list_id)
+    .filter((p) => !p.isMe)
+    .map((person) => ({ person, share: store.shareOf(props.thing, person.id) })),
+)
+const setCount = (participantId: string, count: number) =>
+  void store.updateShare(
+    props.thing,
+    participantId,
+    withCount(store.shareOf(props.thing, participantId), count),
+  )
+const setNote = (participantId: string, event: Event) =>
+  void store.updateShare(props.thing, participantId, {
+    note: (event.target as HTMLInputElement).value.trim(),
+  })
+
 const name = computed({
   get: () => props.thing.name,
   set: (name) => {
@@ -96,6 +120,32 @@ const confirmDelete = ref(false)
             aria-label="Notiz zu deinem Teil"
             :disabled="myCount === 0"
             :maxlength="BRING_NOTE_MAX_LENGTH"
+            @keyup.enter="emit('close')"
+          />
+        </section>
+
+        <section
+          v-for="{ person, share } in others"
+          :key="person.id"
+          class="own"
+          :style="{ '--person-color': person.color }"
+        >
+          <div class="pair">
+            <span class="who">{{ person.symbol }} {{ person.name }}</span>
+            <CountStepper
+              :model-value="share?.count ?? 0"
+              :min="0"
+              @update:model-value="(count) => setCount(person.id, count)"
+            />
+          </div>
+          <input
+            :value="share?.note ?? ''"
+            class="form-control"
+            :placeholder="`Notiz zu ${person.name}s Teil`"
+            :aria-label="`Notiz zu ${person.name}s Teil`"
+            :disabled="!share?.count"
+            :maxlength="BRING_NOTE_MAX_LENGTH"
+            @change="(event) => setNote(person.id, event)"
             @keyup.enter="emit('close')"
           />
         </section>
@@ -191,6 +241,14 @@ const confirmDelete = ref(false)
   gap: 10px;
   padding-bottom: 14px;
   border-bottom: 1px dashed rgba(36, 31, 26, 0.35);
+}
+.who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--person-color, inherit);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .form-control {
   flex: none;

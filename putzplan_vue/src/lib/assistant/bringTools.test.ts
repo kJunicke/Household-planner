@@ -100,12 +100,17 @@ function setup({ fail = false, failShare = false, guestLink = false } = {}) {
       db.shares = db.shares.filter((s) => s.thing_id !== t.thing_id)
       return true
     },
-    updateMyShare: async (t: BringThing, patch: Partial<BringShare>) => {
+    shareOf: (t: BringThing, participantId: string) =>
+      db.shares.find((s) => s.thing_id === t.thing_id && s.participant_id === participantId),
+    updateShare: async (t: BringThing, participantId: string, patch: Partial<BringShare>) => {
       if (fail || failShare || !find(t.thing_id)) return false
-      const before = mine(t) ?? share(t.thing_id, 'kim', { count: 0 })
+      const before =
+        bring.shareOf(t, participantId) ?? share(t.thing_id, participantId, { count: 0 })
       db.shares = [...db.shares.filter((s) => s !== before), { ...before, ...patch }]
       return true
     },
+    updateMyShare: (t: BringThing, patch: Partial<BringShare>) =>
+      bring.updateShare(t, 'kim', patch),
     bumpMyCount: (t: BringThing, by: number) =>
       bring.updateMyShare(t, withCount(mine(t), (mine(t)?.count ?? 0) + by)),
     snapshot: (listId: string) => ({
@@ -233,6 +238,20 @@ describe('add_bring_things', () => {
     expect(find('new-Cola')).toBeUndefined()
   })
 
+  it('signs up another participant for a new thing, and taking it back removes the thing', async () => {
+    const { db, brings, run } = setup()
+    const outcome = await run('add_bring_things', {
+      list_id: 'g',
+      things: [{ name: 'Brot', brought_by: 'Sam', note: 'Sauerteig' }],
+    })
+    expect(brings('new-Brot')).toEqual({ sam: 1 })
+    expect(db.shares.find((s) => s.thing_id === 'new-Brot')!.note).toBe('Sauerteig')
+    expect(outcome.summary).toBe('✓ eingetragen für Sam: Brot, Sauerteig (Grillen)')
+
+    expect(await outcome.changes![0]!.undo()).toBe(true)
+    expect(db.things.map((t) => t.name)).toEqual(['Salat', 'Wasser'])
+  })
+
   it('rejects an unknown list and reports what could not be saved', async () => {
     const unknown = await setup().run('add_bring_things', { list_id: 'x', things: [{ name: 'A' }] })
     expect(unknown).toMatchObject({ isError: true, result: expect.stringContaining('x') })
@@ -246,11 +265,11 @@ describe('add_bring_things', () => {
   })
 })
 
-describe('set_my_bring_share', () => {
+describe('set_bring_shares', () => {
   it('changes how much the person who asks brings, and her note, and nobody else’s part', async () => {
     const { db, brings, mine, run } = setup()
     const before = structuredClone(db)
-    const outcome = await run('set_my_bring_share', {
+    const outcome = await run('set_bring_shares', {
       things: [
         { thing_id: 'salat', count: 2, note: 'mit Feta' },
         { thing_id: 'wasser', count: 3 },
@@ -275,16 +294,16 @@ describe('set_my_bring_share', () => {
 
   it('with 0 the person who asks brings nothing of it any more', async () => {
     const { brings, run } = setup()
-    const outcome = await run('set_my_bring_share', { things: [{ thing_id: 'wasser', count: 0 }] })
+    const outcome = await run('set_bring_shares', { things: [{ thing_id: 'wasser', count: 0 }] })
     expect(brings('wasser')).toEqual({ kim: 0 })
     expect(outcome.summary).toBe('✓ ausgetragen: Wasser (Grillen)')
   })
 
   it('changes only the note when no amount is given, and needs a part to note it on', async () => {
     const { brings, mine, run } = setup()
-    await run('set_my_bring_share', { things: [{ thing_id: 'wasser', note: 'still' }] })
+    await run('set_bring_shares', { things: [{ thing_id: 'wasser', note: 'still' }] })
     expect(mine('wasser')).toMatchObject({ count: 1, note: 'still', got: true })
-    const none = await run('set_my_bring_share', {
+    const none = await run('set_bring_shares', {
       things: [{ thing_id: 'salat', note: 'scharf' }],
     })
     expect(none.isError).toBe(true)
@@ -294,14 +313,39 @@ describe('set_my_bring_share', () => {
 
   it('tells Claude, not the user, when it already stands like that', async () => {
     const { run } = setup()
-    const outcome = await run('set_my_bring_share', { things: [{ thing_id: 'wasser', count: 1 }] })
+    const outcome = await run('set_bring_shares', { things: [{ thing_id: 'wasser', count: 1 }] })
     expect(outcome.result).toContain('Wasser: steht schon so da')
     expect(outcome.summary).toBeUndefined()
     expect(outcome.changes).toBeUndefined()
   })
 
+  it('changes another participant’s part and note too, on trust, and can be taken back', async () => {
+    const { db, brings, run } = setup()
+    const outcome = await run('set_bring_shares', {
+      things: [{ thing_id: 'salat', person: 'sam', count: 2, note: 'Gurke, Tomate' }],
+    })
+    expect(brings('salat')).toEqual({ sam: 2 })
+    expect(db.shares.find((s) => s.participant_id === 'sam')!.note).toBe('Gurke, Tomate')
+    expect(outcome.summary).toBe('✓ eingetragen für Sam: 2× Salat, Gurke, Tomate (Grillen)')
+
+    expect(await outcome.changes![0]!.undo()).toBe(true)
+    expect(db.shares.find((s) => s.participant_id === 'sam')).toMatchObject({
+      count: 1,
+      note: 'vegan',
+    })
+  })
+
+  it('names the participants when the person is not on the list', async () => {
+    const { brings, run } = setup()
+    const outcome = await run('set_bring_shares', {
+      things: [{ thing_id: 'salat', person: 'Tilman', count: 1 }],
+    })
+    expect(outcome).toMatchObject({ isError: true, result: expect.stringContaining('Kim, Sam') })
+    expect(brings('salat')).toEqual({ sam: 1 })
+  })
+
   it('names ids it does not know', async () => {
-    const outcome = await setup().run('set_my_bring_share', {
+    const outcome = await setup().run('set_bring_shares', {
       things: [{ thing_id: 'nope', count: 1 }],
     })
     expect(outcome).toMatchObject({ isError: true, result: expect.stringContaining('nope') })

@@ -210,6 +210,7 @@ Architekturentscheidungen: [docs/adr/](docs/adr/).
 ### Mitbringliste
 - Liste für einen Anlass (Feier, Ausflug): was gebraucht wird und wer was mitbringt. Eigener Reiter der Listen, neben Einkauf, Packlisten und To-do.
 - Auf ihr stehen **Sachen**, jede mit der gebrauchten Menge. Ein **Anteil** ist, was ein Teilnehmer von einer Sache mitbringt; mehrere teilen sich eine Sache.
+- **Vertrauensbasis**, mit Absicht: jeder darf für jeden eintragen und ändern, Anteil und Notiz eingeschlossen, auch der Assistent. Was eine Person mitbringt, steht in der Notiz an *ihrem* Anteil, nicht in der Notiz für alle.
 - Ihre Notizen (Uhrzeit, Adresse) schreiben Mitglieder, Gäste lesen sie.
 - **Vollständig** ist eine Sache, wenn die Anteile zusammen die gebrauchte Menge erreichen.
 - Gleicher Name, gleiche Sache (Groß-/Kleinschreibung egal): wer sie noch einmal hinzufügt, erhöht die Menge.

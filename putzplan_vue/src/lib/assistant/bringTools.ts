@@ -2,8 +2,9 @@
  * Die Werkzeuge des Assistenten für Mitbringlisten (CONTEXT.md § Mitbringliste).
  * Anlegen, Umbenennen und die Notiz zur Liste stehen bei den anderen Listen (`listTools.ts`).
  *
- * Eintragen und „Mein Einkauf“ abhaken kann er nur für die Person, die fragt;
- * der Store kennt nur ihren eigenen Anteil.
+ * Eintragen kann er für jeden Teilnehmer: die Liste läuft auf Vertrauensbasis,
+ * jeder darf für jeden ändern. „Mein Einkauf“ abhaken nur für die Person, die
+ * fragt, denn die Häkchen sieht nur sie selbst.
  */
 import type { useBringStore } from '@/stores/bringStore'
 import type { BringList, BringShare, BringThing } from '@/types/Bring'
@@ -20,6 +21,7 @@ export type BringToolStore = Pick<
   | 'participantsOf'
   | 'sharesOf'
   | 'myShare'
+  | 'shareOf'
   | 'createList'
   | 'renameList'
   | 'updateNotes'
@@ -27,6 +29,7 @@ export type BringToolStore = Pick<
   | 'addThing'
   | 'updateThing'
   | 'updateMyShare'
+  | 'updateShare'
   | 'deleteThing'
   | 'snapshot'
   | 'restore'
@@ -93,26 +96,67 @@ function createReport() {
 
 const withNote = (text: string, note: string | undefined) => (note ? `${text}, ${note}` : text)
 
-/** Den eigenen Anteil ändern, mit der Zeile dazu und der Rücknahme. */
-async function changeMyShare(
+/** Wessen Anteil: der Nutzer, der fragt, oder ein anderer Teilnehmer. */
+type Bringer = { id: string | null; name: string; isMe: boolean }
+
+const ME: Bringer = { id: null, name: '', isMe: true }
+
+/**
+ * Der Teilnehmer zu einem genannten Namen; ohne Namen der Nutzer selbst.
+ * Unbekannt → Hinweis mit den Teilnehmern der Liste.
+ */
+function bringerOf(
+  store: BringToolStore,
+  listId: string,
+  name: unknown,
+): Bringer | { unknown: string } {
+  const wanted = textOf(name)?.toLowerCase()
+  if (!wanted) return ME
+  const people = store.participantsOf(listId)
+  const person = people.find((p) => p.name.trim().toLowerCase() === wanted)
+  if (!person) {
+    return {
+      unknown: `kein Teilnehmer „${textOf(name)}“ (Teilnehmer: ${people.map((p) => p.name).join(', ')})`,
+    }
+  }
+  return person.isMe ? ME : { id: person.id, name: person.name, isMe: false }
+}
+
+const shareFor = (store: BringToolStore, thing: BringThing, who: Bringer) =>
+  who.isMe ? store.myShare(thing) : store.shareOf(thing, who.id!)
+
+const saveShare = (
+  store: BringToolStore,
+  thing: BringThing,
+  who: Bringer,
+  patch: Partial<Pick<BringShare, 'count' | 'note' | 'got'>>,
+) => (who.isMe ? store.updateMyShare(thing, patch) : store.updateShare(thing, who.id!, patch))
+
+/** Einen Anteil ändern, mit der Zeile dazu und der Rücknahme. */
+async function changeShare(
   store: BringToolStore,
   list: BringList,
   thing: BringThing,
+  who: Bringer,
   count: number,
   note: string | undefined,
 ) {
-  const mine = store.myShare(thing)
+  const share = shareFor(store, thing, who)
   const before: Pick<BringShare, 'count' | 'note' | 'got'> = {
-    count: mine?.count ?? 0,
-    note: mine?.note ?? '',
-    got: mine?.got ?? false,
+    count: share?.count ?? 0,
+    note: share?.note ?? '',
+    got: share?.got ?? false,
   }
-  const next = withCount(mine, count)
-  const ok = await store.updateMyShare(thing, { ...next, ...(note === undefined ? {} : { note }) })
+  const next = withCount(share, count)
+  const ok = await saveShare(store, thing, who, {
+    ...next,
+    ...(note === undefined ? {} : { note }),
+  })
+  const forWhom = who.isMe ? '' : ` für ${who.name}`
   const line = next.count
-    ? `eingetragen: ${withNote(label(thing.name, next.count), note)} (${list.name})`
-    : `ausgetragen: ${thing.name} (${list.name})`
-  return { ok, line, undo: () => store.updateMyShare(thing, before) }
+    ? `eingetragen${forWhom}: ${withNote(label(thing.name, next.count), note)} (${list.name})`
+    : `ausgetragen${forWhom}: ${thing.name} (${list.name})`
+  return { ok, line, undo: () => saveShare(store, thing, who, before) }
 }
 
 function readList({ bring }: Stores, list: BringList): ToolOutcome {
@@ -159,7 +203,12 @@ async function addThings({ bring }: Stores, list: BringList, input: Input): Prom
     const name = textOf(raw.name)
     if (!name) continue
     const quantity = needOf(raw.quantity)
-    const iBring = raw.i_bring === true
+    const who = textOf(raw.brought_by) ? bringerOf(bring, listId, raw.brought_by) : ME
+    if ('unknown' in who) {
+      report.hint(`${name}: ${who.unknown}`)
+      continue
+    }
+    const iBring = raw.i_bring === true || !!textOf(raw.brought_by)
     const note = textOf(raw.note)
     const before = sameThing(bring.thingsOf(listId), name)
 
@@ -170,22 +219,24 @@ async function addThings({ bring }: Stores, list: BringList, input: Input): Prom
       }
     }
     const thing = sameThing(bring.thingsOf(listId), name)!
-    /** Die neue Sache löschen; haben andere inzwischen zugesagt, nur den eigenen Anteil zurücknehmen. */
+    /** Die neue Sache löschen; haben andere inzwischen zugesagt, nur den eingetragenen Anteil zurücknehmen. */
     const remove = async (withdraw?: () => Promise<boolean>) => {
-      const promised = bring.sharesOf(thing).some((s) => s.count > 0 && !s.person.isMe)
+      const promised = bring
+        .sharesOf(thing)
+        .some((s) => s.count > 0 && (who.isMe ? !s.person.isMe : s.person.id !== who.id))
       if (!promised) return bring.deleteThing(thing)
       return withdraw ? withdraw() : false
     }
 
     if (iBring) {
-      const had = bring.myShare(thing)?.count ?? 0
-      const share = await changeMyShare(bring, list, thing, had + quantity, note)
+      const had = shareFor(bring, thing, who)?.count ?? 0
+      const share = await changeShare(bring, list, thing, who, had + quantity, note)
       if (share.ok) report.done(thing, share.line, before ? share.undo : () => remove(share.undo))
       else if (before) report.failed(name)
       else {
         // Die Sache steht trotzdem auf der Liste.
         report.done(thing, `fehlt noch: ${label(name, quantity)} (${list.name})`, () => remove())
-        report.failed(`den Nutzer bei ${name} eintragen`)
+        report.failed(`${who.isMe ? 'den Nutzer' : who.name} bei ${name} eintragen`)
       }
       continue
     }
@@ -218,24 +269,30 @@ function findOrHint(stores: Stores, id: unknown, report: ReturnType<typeof creat
   return found
 }
 
-async function setMyShares(stores: Stores, input: Input): Promise<ToolOutcome> {
+async function setShares(stores: Stores, input: Input): Promise<ToolOutcome> {
   const report = createReport()
   for (const raw of objects(input.things)) {
     const found = findOrHint(stores, raw.thing_id, report)
     if (!found) continue
     const { list, thing } = found
-    const mine = stores.bring.myShare(thing)
-    const count = Number(raw.count ?? mine?.count ?? 0)
+    const who = bringerOf(stores.bring, list.list_id, raw.person)
+    if ('unknown' in who) {
+      report.hint(`${thing.name}: ${who.unknown}`)
+      continue
+    }
+    const current = shareFor(stores.bring, thing, who)
+    const count = Number(raw.count ?? current?.count ?? 0)
     if (raw.count === undefined && count === 0) {
-      report.hint(`${thing.name}: der Nutzer bringt davon nichts mit, count fehlt`)
+      const whom = who.isMe ? 'der Nutzer' : who.name
+      report.hint(`${thing.name}: ${whom} bringt davon nichts mit, count fehlt`)
       continue
     }
     const note = textOf(raw.note)
-    if (mine && count === mine.count && (note ?? mine.note) === mine.note) {
+    if (current && count === current.count && (note ?? current.note) === current.note) {
       report.hint(`${thing.name}: steht schon so da`)
       continue
     }
-    const share = await changeMyShare(stores.bring, list, thing, count, note)
+    const share = await changeShare(stores.bring, list, thing, who, count, note)
     if (share.ok) report.done(thing, share.line, share.undo)
     else report.failed(thing.name)
   }
@@ -385,11 +442,17 @@ async function deleteList(stores: Stores, list: BringList): Promise<ToolOutcome>
   }
 }
 
-/** Steht an beiden Werkzeugen, die eintragen: sonst bot Claude an, die Sache mit einer Notiz über den anderen anzulegen. */
-const ONLY_SELF =
-  'Sagt der Nutzer, dass jemand anderes etwas mitbringt („Sam bringt Salat mit“), lehn ab, ohne ' +
-  'Werkzeug und ohne nach der Liste zu fragen: Sam trägt das selbst auf der Mitbringliste ein. ' +
-  'Setz die Sache dann auch nicht als fehlend oder mit einer Notiz darauf und biete das nicht an.'
+/**
+ * Steht an beiden Werkzeugen, die eintragen. Früher lehnte Claude hier ab und
+ * löschte beim Aufräumen sogar fremde Zusagen, ohne sie wieder eintragen zu
+ * wollen (14.12.2026, „Hot pot“). Die Liste ist mit Absicht offen.
+ */
+const FOR_ANYONE =
+  'Die Mitbringliste läuft auf Vertrauensbasis: jeder darf für jeden eintragen und ändern. Sagt ' +
+  'der Nutzer, dass jemand anderes etwas mitbringt („Sam bringt Salat mit“), trag es für diesen ' +
+  'Teilnehmer ein, mit dem Namen aus read_bring_list. Was jemand mitbringt, gehört als Anteil ' +
+  'mit Notiz zu seiner Person, nicht in die Notiz für alle. Räumst du auf, indem du Sachen ' +
+  'zusammenlegst, trag die Zusagen der anderen erst auf der neuen Sache ein, dann lösch die alte.'
 
 const LIST_ID = {
   type: 'string',
@@ -422,10 +485,10 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     name: 'add_bring_things',
     description:
       'Setzt Sachen auf eine Mitbringliste (was für einen Anlass gebraucht wird und wer was ' +
-      'mitbringt). Ohne i_bring fehlt die Sache noch; mit i_bring bringt sie der Nutzer selbst ' +
-      'mit („ich bringe zwei Kisten Wasser zum Grillen mit“). Lies die Liste vorher mit ' +
-      'read_bring_list: steht die Sache schon da, auch unter ähnlichem Namen, nimm ' +
-      `set_my_bring_share oder update_bring_things. ${ONLY_SELF}`,
+      'mitbringt). Ohne i_bring und brought_by fehlt die Sache noch; mit i_bring bringt sie der ' +
+      'Nutzer selbst mit („ich bringe zwei Kisten Wasser zum Grillen mit“), mit brought_by ein ' +
+      'anderer Teilnehmer. Lies die Liste vorher mit read_bring_list: steht die Sache schon da, ' +
+      `auch unter ähnlichem Namen, nimm set_bring_shares oder update_bring_things. ${FOR_ANYONE}`,
     input_schema: {
       type: 'object',
       properties: {
@@ -439,10 +502,20 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
               quantity: { type: 'integer', minimum: 1, description: 'Menge, Standard 1' },
               i_bring: {
                 type: 'boolean',
-                description:
-                  'true nur, wenn der Nutzer sagt, dass er selbst sie mitbringt; nie für andere',
+                description: 'true, wenn der Nutzer selbst sie mitbringt',
               },
-              note: { type: 'string', description: 'Notiz dazu, z. B. „vegan“; optional' },
+              brought_by: {
+                type: 'string',
+                description:
+                  'Name des Teilnehmers, der sie mitbringt, wie in read_bring_list; leer = niemand ' +
+                  'oder der Nutzer selbst (dann i_bring)',
+              },
+              note: {
+                type: 'string',
+                description:
+                  'Notiz dazu, z. B. „vegan“; optional. Mit i_bring oder brought_by steht sie am ' +
+                  'Anteil dieser Person',
+              },
             },
             required: ['name'],
           },
@@ -453,10 +526,10 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     execute: (input) => onList(stores, input, addThings),
   },
   {
-    name: 'set_my_bring_share',
+    name: 'set_bring_shares',
     description:
-      'Ändert, was der Nutzer, der fragt, selbst von Sachen einer Mitbringliste mitbringt: Menge ' +
-      `und Notiz zu seinem Teil. ${ONLY_SELF}`,
+      'Ändert, was ein Teilnehmer von Sachen einer Mitbringliste mitbringt: Menge und Notiz zu ' +
+      `seinem Anteil. Ohne person ist es der Nutzer, der fragt. ${FOR_ANYONE}`,
     input_schema: {
       type: 'object',
       properties: {
@@ -466,6 +539,11 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
             type: 'object',
             properties: {
               thing_id: THING_ID,
+              person: {
+                type: 'string',
+                description:
+                  'Name des Teilnehmers wie in read_bring_list; leer = der Nutzer, der fragt',
+              },
               count: {
                 type: 'integer',
                 minimum: 0,
@@ -473,7 +551,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
                   'So viel bringt er insgesamt mit, nicht so viel mehr; 0 = doch nichts. Fehlt es, ' +
                   'bleibt die Menge.',
               },
-              note: { type: 'string', description: 'Notiz zu seinem Teil; leer löscht sie' },
+              note: { type: 'string', description: 'Notiz zu seinem Anteil; leer löscht sie' },
             },
             required: ['thing_id'],
           },
@@ -481,7 +559,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
       },
       required: ['things'],
     },
-    execute: (input) => setMyShares(stores, input),
+    execute: (input) => setShares(stores, input),
   },
   {
     name: 'check_my_bring_things',
@@ -503,8 +581,8 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     name: 'update_bring_things',
     description:
       'Ändert Sachen einer Mitbringliste für alle: Name, insgesamt gebrauchte Menge, Notiz für ' +
-      'alle. Nur die genannten Felder ändern sich. Was der Nutzer selbst mitbringt, ändert ' +
-      'set_my_bring_share.',
+      'alle. Nur die genannten Felder ändern sich. Was ein Teilnehmer mitbringt, ändert ' +
+      'set_bring_shares.',
     input_schema: {
       type: 'object',
       properties: {
@@ -530,7 +608,7 @@ export const bringTools = (stores: Stores): AssistantTool[] => [
     name: 'delete_bring_things',
     description:
       'Löscht Sachen ganz von ihrer Mitbringliste, samt allem, was dafür zugesagt ist. Bringt nur ' +
-      'der Nutzer sie doch nicht mit, ist das set_my_bring_share mit count 0. Vor dem Löschen zeigt ' +
+      'einer sie doch nicht mit, ist das set_bring_shares mit count 0. Vor dem Löschen zeigt ' +
       'die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.',
     input_schema: {
       type: 'object',

@@ -110,6 +110,13 @@ zeigt ihn. Für einen Schärfevergleich vorher und nachher dieselbe Region mit `
 und den Unterschied per injiziertem `<style>` im selben Tab schalten, statt zwei Ladevorgänge
 zu vergleichen.
 
+### 12. Ein Fenster, das von unten hochfährt, nimmt den ersten Klick nicht an
+
+Das Fenster einer Sache der Mitbringliste (und andere mit `rise`-Animation) fährt beim Öffnen
+0,25 s von unten hoch. Ein Klick direkt nach dem Öffnen trifft eine Stelle, an der der Knopf
+noch nicht ist, und geht ins Leere (14.12.2026: „−“ blieb ohne Wirkung). Nach dem Öffnen erst
+einen Screenshot nehmen oder kurz warten, dann klicken.
+
 ## Testkonten und Testhaushalt
 
 Für den Browser-QC gibt es drei bestätigte Konten im Live-Projekt:

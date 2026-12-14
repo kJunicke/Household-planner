@@ -421,14 +421,31 @@ export const useBringStore = defineStore('bring', () => {
     return true
   }
 
+  /** Der Anteil eines Teilnehmers an einer Sache. */
+  const shareOf = (thing: BringThing, participantId: string): BringShare | undefined =>
+    shareTable.find(shareKey(thing.thing_id, participantId))
+
   /** Den eigenen Anteil ändern; gespeichert werden nur die Felder in `patch`. */
   const updateMyShare = async (
     thing: BringThing,
     patch: Partial<Pick<BringShare, 'count' | 'note' | 'got'>>,
   ): Promise<boolean> => {
-    if (!thingTable.find(thing.thing_id)) return false
     const participantId = myParticipantId(thing.list_id)
     if (!participantId) return failed('Du bist auf dieser Liste noch nicht dabei', thing.list_id)
+    return updateShare(thing, participantId, patch)
+  }
+
+  /**
+   * Den Anteil irgendeines Teilnehmers ändern. Die Liste läuft auf
+   * Vertrauensbasis (CONTEXT.md § Mitbringliste): jeder darf für jeden eintragen,
+   * und die Datenbank erlaubt es auch.
+   */
+  const updateShare = async (
+    thing: BringThing,
+    participantId: string,
+    patch: Partial<Pick<BringShare, 'count' | 'note' | 'got'>>,
+  ): Promise<boolean> => {
+    if (!thingTable.find(thing.thing_id)) return false
     const ids = {
       thing_id: thing.thing_id,
       participant_id: participantId,
@@ -573,6 +590,7 @@ export const useBringStore = defineStore('bring', () => {
     participantsOf,
     sharesOf,
     myShare,
+    shareOf,
     chooseGuestParticipant,
     joinAsGuest,
     createList,
@@ -581,6 +599,7 @@ export const useBringStore = defineStore('bring', () => {
     deleteList,
     addThing,
     updateMyShare,
+    updateShare,
     bumpMyCount,
     updateThing,
     deleteThing,

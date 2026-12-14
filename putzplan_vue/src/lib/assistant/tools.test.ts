@@ -46,7 +46,7 @@ describe('the tool registry', () => {
       'delete_checklist_category',
       'read_bring_list',
       'add_bring_things',
-      'set_my_bring_share',
+      'set_bring_shares',
       'check_my_bring_things',
       'update_bring_things',
       'delete_bring_things',
