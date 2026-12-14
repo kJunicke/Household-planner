@@ -1715,64 +1715,6 @@ export const useTaskStore = defineStore('tasks', () => {
     return true
   }
 
-  // DELETE ALL COMPLETIONS - Lösche alle Task-Completions für den aktuellen Haushalt
-  // Verwendet tasks-Join um nur completions des aktuellen Households zu löschen
-  const deleteAllCompletions = async () => {
-    const householdStore = useHouseholdStore()
-    const toastStore = useToastStore()
-
-    if (!householdStore.currentHousehold) {
-      console.warn('No current household, cannot delete completions')
-      return false
-    }
-
-    isLoading.value = true
-
-    // Erst alle task_ids des aktuellen Households holen
-    const { data: householdTasks, error: tasksError } = await supabase
-      .from('tasks')
-      .select('task_id')
-      .eq('household_id', householdStore.currentHousehold.household_id)
-
-    if (tasksError) {
-      console.error('Error fetching household tasks:', tasksError)
-      toastStore.showToast('Fehler beim Löschen der Historie', 'error')
-      isLoading.value = false
-      return false
-    }
-
-    const taskIds = householdTasks.map((t) => t.task_id)
-
-    if (taskIds.length === 0) {
-      console.warn('No tasks found for household')
-      isLoading.value = false
-      return true // Technisch erfolgreich, nur nichts zu löschen
-    }
-
-    // Dann alle completions für diese task_ids löschen
-    const { error } = await supabase.from('task_completions').delete().in('task_id', taskIds)
-
-    isLoading.value = false
-
-    if (error) {
-      console.error('Error deleting all completions:', error)
-      toastStore.showToast('Fehler beim Löschen der Historie', 'error')
-      return false
-    }
-
-    // Lokalen State aktualisieren
-    completions.value = []
-    // Mit der Historie fiele auch jedes Projekt-Abzeichen auf 0 — nach
-    // derselben Rechnung wie sonst, nicht durch Nullsetzen von Hand.
-    // Zweimal Vorsorge, zweimal ohne heutige Wirkung: `deleteAllCompletions`
-    // hat aktuell **gar keinen Aufrufer** (nur Definition und Export), und
-    // selbst mit einem träfe hier dieselbe Sperre wie bei
-    // `deleteCompletion` — es sei denn, der Aufrufer säße auf der Wand.
-    refreshProjectEffortTotals()
-    toastStore.showToast('Historie gelöscht', 'success', 3000)
-    return true
-  }
-
   // SUBTASKS - Helper für Self-Referencing Tasks
   // Subtasks für eine bestimmte Parent Task holen (sortiert nach order_index)
   const getSubtasks = (parentTaskId: string) =>
@@ -1988,7 +1930,6 @@ export const useTaskStore = defineStore('tasks', () => {
     assignTask,
     fetchCompletions,
     deleteCompletion,
-    deleteAllCompletions,
     // Subtasks
     getSubtasks,
     estimateCompletionEffort,
