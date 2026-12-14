@@ -88,6 +88,25 @@ describe('the tool registry', () => {
     }
   })
 
+  // Die Definitionen sind der Vertrag mit Claude: jedes Wort, jede Reihenfolge
+  // zählt. Der Schnappschuss hält den Text fest, den der Client schickt; ändert
+  // er sich, war das gewollt (`npx vitest run -u`) oder ein Versehen.
+  it('sends Claude exactly the definitions it sent before', () => {
+    expect(JSON.stringify(registry().definitions, null, 2)).toMatchSnapshot()
+  })
+
+  // Dieselben Grenzen wie in der Edge Function `assistant` (supabase/functions/assistant/index.ts).
+  it('stays within the limits the edge function checks', () => {
+    const { definitions } = registry()
+    expect(definitions.length).toBeLessThanOrEqual(64)
+    expect(JSON.stringify(definitions).length).toBeLessThanOrEqual(64_000)
+    expect(new Set(definitions.map((t) => t.name)).size).toBe(definitions.length)
+    for (const { name, description } of definitions) {
+      expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/)
+      expect(description.length).toBeLessThanOrEqual(2_000)
+    }
+  })
+
   it('the check-off tool no longer offers itself for clearing a list', () => {
     const markTool = registry().definitions.find((t) => t.name === 'mark_shopping_items_purchased')
     expect(markTool!.description).not.toMatch(/leeren/i)
