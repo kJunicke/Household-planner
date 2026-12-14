@@ -96,6 +96,20 @@ Im ausgelieferten Bundle nach einer Zeichenkette suchen, die es **nur** im neuen
 Und für den Gerätetest einen Vorschaltpunkt vorsehen, an dem der Tester ohne
 Entwicklerwerkzeug erkennt, welche Fassung läuft.
 
+### 10. Ein simuliertes Ziehen lässt die Richtungen offen stehen
+
+`left_click_drag` der Chrome-Erweiterung auf einem Zettel öffnet die Richtungen
+(verschieben, zuweisen, erledigen …), und danach bleiben sie stehen; auch Escape schließt
+sie nicht. Das tut der Zettel mit und ohne Änderung gleich (14.12.2026 gegengeprüft), es
+ist also kein Fehler der App. Gesten werden am echten Gerät geprüft; im Tab danach neu laden.
+
+### 11. Unschärfe zeigt sich nur bei `devicePixelRatio` 1
+
+Ein Handy mit 3 Gerätepixeln je CSS-Pixel verdeckt weich gerasterten Text; der Laptop
+zeigt ihn. Für einen Schärfevergleich vorher und nachher dieselbe Region mit `zoom` aufnehmen
+und den Unterschied per injiziertem `<style>` im selben Tab schalten, statt zwei Ladevorgänge
+zu vergleichen.
+
 ## Testkonten und Testhaushalt
 
 Für den Browser-QC gibt es drei bestätigte Konten im Live-Projekt:

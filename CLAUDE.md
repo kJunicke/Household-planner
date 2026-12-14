@@ -33,6 +33,17 @@ Tastaturbedienung sind kein Ziel, Gesten dürfen der einzige Weg sein.
 - **`db push` deployt keine Edge Functions**, und eine veraltete Function versagt still (hier lief eine
   monatelang in alter Fassung): `npx supabase functions deploy <name>`, danach `npx supabase functions list`.
 - Angelegte Testdaten bleiben nach der Verifikation stehen.
+- **Auth leitet nur auf freigegebene Adressen** (Site URL `https://kjunicke.github.io/Household-planner/`,
+  Redirect URLs `…/Household-planner/**` und `http://localhost:*/Household-planner/**`); jede andere
+  Adresse fällt still auf die Site URL zurück. Ein neues Linkziel unter der Basis ist damit abgedeckt.
+- **Mails von Auth kommen über den eingebauten Absender nicht verlässlich an** (14.12.2026: die
+  Mail „Passwort zurücksetzen“ war laut Log verschickt, kam aber nie an). Wer nicht hineinkommt, bekommt
+  einen Link ohne Mail: `POST /auth/v1/admin/generate_link` mit `{"type":"recovery","email":…,
+  "redirect_to":"…/Household-planner/passwort-neu/"}` und dem `service_role`-Schlüssel aus
+  `supabase projects api-keys`; der Link gilt einmal und eine Stunde.
+- **Auth-Logs** über die Management API: `GET /v1/projects/<ref>/analytics/endpoints/logs` mit
+  ClickHouse-SQL `… FROM logs WHERE source = 'auth_logs'` und einem Zeitfenster bis 24 h
+  (`logs.all` und die Tabelle `auth_logs` gibt es nicht mehr). Ob eine Mail rausging, zeigt `mail.send`.
 
 ## Wissen
 
