@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
 import { onSessionEnd } from '@/lib/sessionEnd'
 import { isInFlight, runOptimistic } from '@/lib/optimistic'
+import { preferInFlightLocal } from '@/lib/rowMerge'
 import {
   expenseShares,
   pendingWholeGroupJoins,
@@ -255,14 +256,18 @@ export const usePotStore = defineStore('pot', () => {
     participants.value = (t.data ?? []) as PotParticipant[]
     // Echo-Schutz wie beim Richtwerte-Store: eigene, noch laufende Einträge
     // gelten lokal ganz — auch ein laufendes Löschen (dann fehlt die Zeile lokal).
-    expenses.value = [
-      ...((e.data ?? []) as PotExpense[]).filter((x) => !isInFlight(x.expense_id)),
-      ...expenses.value.filter((x) => isInFlight(x.expense_id)),
-    ]
-    repayments.value = [
-      ...((r.data ?? []) as PotRepayment[]).filter((x) => !isInFlight(x.repayment_id)),
-      ...repayments.value.filter((x) => isInFlight(x.repayment_id)),
-    ]
+    expenses.value = preferInFlightLocal(
+      (e.data ?? []) as PotExpense[],
+      expenses.value,
+      (x) => x.expense_id,
+      isInFlight,
+    )
+    repayments.value = preferInFlightLocal(
+      (r.data ?? []) as PotRepayment[],
+      repayments.value,
+      (x) => x.repayment_id,
+      isInFlight,
+    )
     loaded.value = true
   }
 

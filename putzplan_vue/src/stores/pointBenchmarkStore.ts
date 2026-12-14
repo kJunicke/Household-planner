@@ -7,6 +7,7 @@ import { newId } from '@/lib/newId'
 import { onSessionEnd } from '@/lib/sessionEnd'
 import { isInFlight, isNetworkError, revertRows, runOptimistic } from '@/lib/optimistic'
 import { duplicatePointsMessage } from '@/lib/pointBenchmarks'
+import { preferInFlightLocal } from '@/lib/rowMerge'
 import { quickOptions } from '@/lib/taskPoints'
 import { useHouseholdStore } from './householdStore'
 import { useToastStore } from './toastStore'
@@ -66,11 +67,12 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
     // lokale Stand ganz — vorhanden (Anlegen, Ändern) wie fehlend (Löschen).
     // Sonst verschwände ein gerade angelegter Richtwert kurz, oder ein
     // gelöschter käme zurück.
-    const fresh = (data ?? []) as PointBenchmark[]
-    benchmarks.value = [
-      ...fresh.filter((b) => !isInFlight(b.benchmark_id)),
-      ...benchmarks.value.filter((b) => isInFlight(b.benchmark_id)),
-    ]
+    benchmarks.value = preferInFlightLocal(
+      (data ?? []) as PointBenchmark[],
+      benchmarks.value,
+      (b) => b.benchmark_id,
+      isInFlight,
+    )
     loaded.value = true
   }
 

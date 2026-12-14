@@ -79,3 +79,26 @@ export function keepPendingLocal<T>(
   }
   return result
 }
+
+/**
+ * Neuabgleich mit Echo-Schutz für Stores ohne Warteschlange: für Zeilen, deren
+ * eigene Mutation unterwegs ist (`inFlight`), gilt der lokale Stand ganz —
+ * vorhanden (Anlegen, Ändern) wie fehlend (Löschen). Anders als
+ * `keepPendingLocal` kommen lokale Zeilen in Bearbeitung auch dann mit, wenn
+ * das Laden sie noch nicht kennt: ein gerade angelegter Eintrag verschwände
+ * sonst kurz, ein gelöschter käme zurück.
+ *
+ * Reihenfolge: erst die geladenen Zeilen ohne laufende Mutation, dann die
+ * lokalen mit, je in ihrer bisherigen Reihenfolge.
+ */
+export function preferInFlightLocal<T>(
+  loaded: readonly T[],
+  current: readonly T[],
+  keyOf: (row: T) => string,
+  inFlight: (id: string) => boolean,
+): T[] {
+  return [
+    ...loaded.filter((row) => !inFlight(keyOf(row))),
+    ...current.filter((row) => inFlight(keyOf(row))),
+  ]
+}
