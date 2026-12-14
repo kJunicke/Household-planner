@@ -5,7 +5,6 @@ import type { Task, TaskCompletion, EnrichedCompletion } from '@/types/Task'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
 import { formatPostponeDate } from '@/lib/taskSchedule'
-import { drawProjectPhraseSlot, projectPhraseSlotOf } from '@/lib/projectPhrases'
 import { useHouseholdStore } from './householdStore'
 import { useAuthStore } from './authStore'
 import { useToastStore } from './toastStore'
@@ -24,6 +23,8 @@ import { collectKeysetPages } from '@/lib/keysetPages'
 import { onSessionEnd } from '@/lib/sessionEnd'
 import { findDuplicateTask, normalizeTaskTitle } from '@/lib/taskDuplicates'
 import { estimateCompletionPoints, isUnrated, newProjectWorkSubtask } from '@/lib/taskPoints'
+import { applyCompletion, completeTaskRequest, type RowSnapshot } from '@/lib/taskCompletion'
+import { applyStampTap, stampPatchOf, type StampSnapshot } from '@/lib/emphasisCycle'
 
 /**
  * Optimistische Completion: trägt eine Client-Kennung, weil die `completion_id`
@@ -49,43 +50,6 @@ const isDuplicateTitleError = (error: { code?: string }): boolean => error.code 
 
 const isOptimistic = (c: TaskCompletion | EnrichedCompletion): c is OptimisticCompletion =>
   'clientMutationId' in c
-
-/**
- * Die Task-Felder, die eine Erledigung anfasst — und die ein Rückgängig zurückschreibt.
- *
- * `effort` steht hier nur für den gescheiterten Commit (`revert`): beim ersten
- * Bewerten setzt der optimistische Pfad die Standardpunkte mit, und ohne den
- * Schnappschuss bliebe die Aufgabe nach einem Netzfehler lokal bewertet,
- * serverseitig aber unbewertet. **Zurückkleben schreibt `effort` bewusst nicht
- * zurück** (→ `undoCompletion`): zurückgenommen wird die Erledigung, nicht die
- * Bewertung — gefragt wird einmal je Aufgabe.
- */
-type RowSnapshot = Pick<
-  Task,
-  | 'task_id'
-  | 'completed'
-  | 'last_completed_at'
-  | 'postponed_until'
-  | 'assigned_to'
-  | 'emphasis_level'
-  | 'effort'
->
-
-/**
- * Die Task-Felder, die ein **Stempeltipp** anfasst (→ `cycleEmphasisLevel`).
- *
- * Ein eigener Typ neben `RowSnapshot` und **nicht** dieselbe Liste: der Stempel fasst
- * `project_saying_index` an, eine Erledigung nie (Projekte verlieren ihren Nachdruck gar
- * nicht, → CONTEXT.md „Überstempeln"). Stünde die Spalte in `RowSnapshot`, führe sie
- * durch `undoCompletion` mit, das seine Felder einzeln zurückschreibt — und ein
- * Zurückkleben könnte einen Projektspruch überschreiben, der mit dieser Erledigung nichts
- * zu tun hatte.
- *
- * Umgekehrt MUSS der Spruch hier drinstehen: der Tipp, der den Stapel abräumt, ändert
- * **zwei** Werte. Rollte nur die Stufe zurück, stünde nach einem gescheiterten Schreiben
- * der alte Stapel mit dem neuen Spruch da — ein Zustand, den es serverseitig nie gab.
- */
-type StampSnapshot = Pick<Task, 'task_id' | 'emphasis_level' | 'project_saying_index'>
 
 /** Was „wieder dreckig" anfasst und bei einem Fehlschlag zurückgesetzt wird. */
 export type DirtySnapshot = Pick<Task, 'task_id' | 'completed' | 'postponed_until'>
@@ -336,55 +300,16 @@ export const useTaskStore = defineStore('tasks', () => {
           return null
         }
 
-        const snapshot: RowSnapshot[] = [snapshotOf(task)]
         taskTitle = task.title
-        touchedIds.push(task.task_id)
         const now = new Date().toISOString()
-
-        // Erstes Bewerten: die Standardpunkte gelten ab jetzt — lokal sofort,
-        // wie in der Edge Function im selben Schritt.
-        if (isUnrated(task) && standardPoints !== undefined) {
-          task.effort = standardPoints
-          rateNow = true
-        }
-
-        // Spiegelt die Edge Function:
-        // - Checklist-Subtask ohne expliziten Override wird abgehakt
-        // - sonst: tägliche Aufgaben bleiben ABSICHTLICH nicht abgeschlossen
-        const isChecklistSubtask =
-          task.parent_task_id !== null &&
-          task.subtask_points_mode === 'checklist' &&
-          effortOverride === undefined
-
-        if (isChecklistSubtask || task.task_type !== 'daily') {
-          task.completed = true
-        }
-        task.last_completed_at = now
-        // Verschiebung ist mit der Erledigung hinfällig (siehe Commit unten)
-        task.postponed_until = null
-        if (!task.assignment_permanent) {
-          task.assigned_to = null
-        }
-        // Überstempeln gilt für EINEN Durchlauf (→ CONTEXT.md, "Überstempeln").
-        // Spiegelt die Edge Function: zurückgesetzt wird beim Erledigen,
-        // sonst nie — auch bei täglichen Aufgaben. Ausgenommen sind allein
-        // Projekte: sie werden nie fertig, ihr Stapel bleibt stehen.
-        // Die Regel steht an ZWEI Stellen: hier und in complete-task. Sie
-        // greift bewusst nach dem EIGENEN task_type, nicht nach dem
-        // Elternknoten — Begründung im Glossar (CONTEXT.md, "Überstempeln").
-        // Wer eine ändert, ändert beide.
-        if (task.task_type !== 'project') {
-          task.emphasis_level = 0
-        }
-
-        // Die Edge Function setzt alle Subtasks eines Parents zurück
-        if (task.parent_task_id === null && !isChecklistSubtask) {
-          for (const subtask of tasks.value.filter((t) => t.parent_task_id === taskId)) {
-            snapshot.push(snapshotOf(subtask))
-            touchedIds.push(subtask.task_id)
-            subtask.completed = false
-          }
-        }
+        // Regeln und Schnappschuss: `applyCompletion` (spiegelt die Edge Function).
+        const { snapshot, rated } = applyCompletion(
+          task,
+          tasks.value.filter((t) => t.parent_task_id === taskId),
+          { effortOverride, standardPoints, now },
+        )
+        for (const row of snapshot) touchedIds.push(row.task_id)
+        rateNow = rated
 
         // Optimistische Completion — mit Client-Kennung, damit das
         // INSERT-Echo sie ersetzt statt sie zu duplizieren.
@@ -413,19 +338,8 @@ export const useTaskStore = defineStore('tasks', () => {
       },
 
       commit: async () => {
-        const payload: {
-          taskId: string
-          effortOverride?: number
-          completionNote?: string
-          standardPoints?: number
-        } = { taskId }
-
-        if (effortOverride !== undefined) payload.effortOverride = effortOverride
-        if (completionNote?.trim()) payload.completionNote = completionNote
-        if (rateNow) payload.standardPoints = standardPoints
-
         const { data, error } = await supabase.functions.invoke('complete-task', {
-          body: payload,
+          body: completeTaskRequest(taskId, options, rateNow),
         })
 
         if (error) {
@@ -534,17 +448,6 @@ export const useTaskStore = defineStore('tasks', () => {
     // Bewusst NICHT awaiten: die Rückmeldung hängt an der Aktion, nicht am Server.
     return applied
   }
-
-  /** Snapshot der optimistisch veränderten Task-Felder. */
-  const snapshotOf = (task: Task) => ({
-    task_id: task.task_id,
-    completed: task.completed,
-    last_completed_at: task.last_completed_at,
-    postponed_until: task.postponed_until,
-    assigned_to: task.assigned_to,
-    emphasis_level: task.emphasis_level,
-    effort: task.effort,
-  })
 
   /**
    * Schätzung des Punktwerts einer Erledigung (`estimateCompletionPoints`) mit
@@ -722,62 +625,21 @@ export const useTaskStore = defineStore('tasks', () => {
           console.error('Cannot cycle emphasis: task not in local state', taskId)
           return null
         }
-        // NICHT `snapshotOf`: das ist der Schnappschuss einer ERLEDIGUNG. Der
-        // Stempel fasst andere Felder an — siehe `StampSnapshot`.
-        const snapshot: StampSnapshot = {
-          task_id: task.task_id,
-          emphasis_level: task.emphasis_level,
-          project_saying_index: task.project_saying_index,
-        }
-
-        const next = ((task.emphasis_level + 1) % 3) as 0 | 1 | 2
-        task.emphasis_level = next
-
-        // ABRÄUMEN (2 → 0) DREHT DEN PROJEKTSPRUCH WEITER
-        // (→ CONTEXT.md, „Projektspruch").
-        //
-        // Genau dieser eine Übergang, und nur an einem PROJEKT: solange der
-        // Stapel wächst (0 → 1 → 2), bleibt der Untergrund liegen — die beiden
-        // oberen Lagen legen sich darüber, und ein Grundabdruck, der dabei das
-        // Wort wechselte, sähe aus wie ein zweiter, unverstandener Vorgang.
-        //
-        // Diese beiden Lagen tragen an einem Projekt seit dem 05.09.2026 ZWEI
-        // WEITERE PROJEKTSPRÜCHE, nicht WICHTIG und DRINGEND (hier stand bis
-        // dahin das Gegenteil). Sie werden nicht gespeichert, sondern aus dem
-        // Grundplatz abgeleitet (`projectPhraseStackOf`) — deshalb wechselt der
-        // eine Schreibvorgang unten den GANZEN Stapel auf einmal.
-        //
-        // Der neue Platz wird GEZOGEN und GESPEICHERT, nicht aus der
-        // Aufgaben-Kennung gerechnet: eine Ableitung wäre je Gerät gleich, aber
-        // eben auch je Abräumen gleich — der Spruch bliebe für immer derselbe.
-        // Deshalb hängt er an einer Spalte und nicht an einer Formel.
-        if (next === 0 && task.task_type === 'project') {
-          task.project_saying_index = drawProjectPhraseSlot(projectPhraseSlotOf(task))
-        }
-
-        return snapshot
+        // Automat und Projektspruch: `applyStampTap`.
+        return applyStampTap(task)
       },
 
       commit: async () => {
         const task = tasks.value.find((t) => t.task_id === taskId)
         if (!task) throw new Error('Task not found')
 
-        // `project_saying_index` steht nur im UPDATE, wenn die Zeile ein Projekt
-        // ist. An jeder anderen Aufgabe trägt die Spalte zwar einen gültigen Wert
-        // (NOT NULL mit Default), er bedeutet dort aber nichts — ihn bei jedem
-        // Stempeltipp mitzuschreiben hieße, eine Spalte anzufassen, die diese
-        // Aufgabe gar nicht benutzt.
+        // Welche Spalten: `stampPatchOf`.
         //
         // Gelesen wird der Wert aus dem AKTUELLEN lokalen Zustand, nicht aus einer
         // beim Tippen gemerkten Variablen: drei schnelle Taps stehen als drei
         // Commits in derselben Kette (`enqueue`), und jeder soll den Stand
         // schreiben, der dann gilt — nicht den, der beim eigenen Tap galt.
-        const patch: { emphasis_level: 0 | 1 | 2; project_saying_index?: number } = {
-          emphasis_level: task.emphasis_level,
-        }
-        if (task.task_type === 'project') {
-          patch.project_saying_index = task.project_saying_index
-        }
+        const patch = stampPatchOf(task)
 
         const { error } = await supabase.from('tasks').update(patch).eq('task_id', taskId)
 
