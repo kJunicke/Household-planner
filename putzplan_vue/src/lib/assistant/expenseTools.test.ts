@@ -601,6 +601,10 @@ describe('delete_expense', () => {
   it('deletes nothing itself but lays the card before the user, naming the expense', async () => {
     const s = store()
     const outcome = await execute(s, 'delete_expense', { expense_id: 'e1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe(
       'Ausgabe „Pizza“ (34,00 €, bezahlt von Kilian) im Topf Urlaub',
     )
@@ -707,6 +711,10 @@ describe('update_repayment and delete_repayment', () => {
   it('deletes after the card, and taking it back brings the same repayment back', async () => {
     const s = store()
     const before = { ...s.repayments[0]! }
+    expect(await execute(s, 'delete_repayment', { repayment_id: 'r1' })).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     const card = (await execute(s, 'delete_repayment', { repayment_id: 'r1' })).deleteCard!
     expect(card.what).toBe('Rückzahlung Anna an Kilian (50,00 €) im Topf Urlaub')
     const outcome = await card.confirm()

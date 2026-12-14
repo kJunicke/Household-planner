@@ -412,6 +412,10 @@ describe('delete_bring_things', () => {
   it('deletes only after the card, which names who else signed up, and brings all of it back', async () => {
     const { db, find, brings, run } = setup()
     const outcome = await run('delete_bring_things', { thing_ids: ['salat', 'wasser'] })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Salat (zugesagt von Sam), Wasser (Grillen)')
     expect(db.things).toHaveLength(2)
 
@@ -495,6 +499,10 @@ describe('whole bring lists', () => {
   it('are deleted only after the card, which names what an undo does not bring back', async () => {
     const { db, brings, run } = setup({ guestLink: true })
     const outcome = await run('delete_bring_list', { list_id: 'g' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe(
       'Mitbringliste „Grillen“ mit 2 Sachen; mit Rückgängig kommt nicht zurück, was Gäste ' +
         'zugesagt haben (Sam); ihr Gastlink endet und kommt mit Rückgängig nicht zurück',

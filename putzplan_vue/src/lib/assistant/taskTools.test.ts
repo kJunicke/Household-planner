@@ -668,6 +668,10 @@ describe('delete_task', () => {
   it('deletes nothing by itself: it lays the card before the user, naming the task', async () => {
     const fakes = withHistory()
     const outcome = await execute(fakes, 'delete_task', { task_id: 't-bad-putzen' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toMatch(/^Aufgabe „Bad putzen“/)
     expect(fakes.store.tasks).toHaveLength(2)
     expect(outcome.changes).toBeUndefined()

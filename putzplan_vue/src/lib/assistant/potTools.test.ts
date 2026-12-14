@@ -327,6 +327,10 @@ describe('delete_pot', () => {
   it('shows the card for an empty pot and deletes it only on confirm', async () => {
     const { state, stores } = fakeStores({ participants: people })
     const outcome = await run(stores, 'delete_pot', { pot_id: 'ski' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Topf „Skiurlaub“ (leer)')
     expect(potNamed(state, 'Skiurlaub')).toBeDefined()
     const confirmed = await outcome.deleteCard!.confirm()

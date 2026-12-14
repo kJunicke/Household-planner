@@ -429,6 +429,10 @@ describe('delete_shopping_items', () => {
   it('deletes nothing itself but lays a card naming the item and its list', async () => {
     const store = fakeStore([sugar])
     const outcome = await executeShoppingTool(store, 'delete_shopping_items', { item_ids: ['z1'] })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('2× Zucker (Einkauf)')
     expect(store.items.map((i) => i.name)).toEqual(['Zucker'])
     expect(outcome.changes).toBeUndefined()

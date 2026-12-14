@@ -525,6 +525,10 @@ describe('delete_checklist_entries', () => {
   it('deletes nothing itself but lays a card naming the entries and their list', async () => {
     const { todo, run } = setup(seed)
     const outcome = await run('delete_checklist_entries', { entry_ids: ['e1', 'e2'] })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Fenster putzen, Müll raus (Putztag)')
     expect(names(todo)).toEqual(['Fenster putzen', 'Müll raus'])
   })
@@ -630,6 +634,10 @@ describe('delete_checklist', () => {
   it('lays a card naming the list and how many entries go with it', async () => {
     const { todo, run } = setup(seed)
     const outcome = await run('delete_checklist', { list_id: 't1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('To-do-Liste „Putztag“ mit 2 Einträgen')
     expect(todo.lists).toHaveLength(1)
   })
@@ -665,6 +673,10 @@ describe('delete_shopping_list', () => {
   it('lays a card naming the list with its open and bought items', async () => {
     const { shopping, run } = setup()
     const outcome = await run('delete_shopping_list', { list_id: 's1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe(
       'Einkaufsliste „Einkauf“ mit 1 offenen und 1 gekauften Artikel',
     )
@@ -839,6 +851,10 @@ describe('checklist categories', () => {
   it('delete_checklist_category lays a card; confirmed it keeps the entries uncategorised, and taking it back files them again', async () => {
     const { packing, run } = setup({}, seed)
     const first = await run('delete_checklist_category', { list_id: 'p1', category: 'Bad' })
+    expect(first).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(first.deleteCard!.what).toBe('Kategorie Bad (Urlaub); 1 Eintrag bleibt ohne Kategorie')
     const outcome = await first.deleteCard!.confirm()
     expect(packing.categories.map((c) => c.name)).toEqual(['Kleidung'])

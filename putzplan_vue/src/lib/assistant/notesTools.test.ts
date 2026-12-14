@@ -210,6 +210,10 @@ describe('delete_note', () => {
   it('deletes nothing itself but lays a card naming the note by its beginning', async () => {
     const store = fakeStore(notes())
     const outcome = await executeNotesTool(store, 'delete_note', { note_id: 'n1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Notiz „Handwerker“')
     expect(store.notes).toHaveLength(1)
   })
