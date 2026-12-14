@@ -122,7 +122,11 @@ describe('the note on what was taken back', () => {
     expect(
       undoneNote([
         { summary: '✓ neuer Topf: Kino', undo: async () => true },
-        { summary: '✓ gelöscht: Topf „Ski“', undo: async () => true, undone: () => 'Ski ist wieder da' },
+        {
+          summary: '✓ gelöscht: Topf „Ski“',
+          undo: async () => true,
+          undone: () => 'Ski ist wieder da',
+        },
       ]),
     ).toBe(
       '(Inzwischen von mir per Rückgängig zurückgenommen: „neuer Topf: Kino“ gilt nicht mehr; ' +

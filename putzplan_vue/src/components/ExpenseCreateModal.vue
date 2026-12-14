@@ -144,10 +144,7 @@ const split = computed((): ExpenseSplit => {
 })
 
 const validity = computed(() =>
-  splitValidity(
-    { amountCents: amountCents.value ?? 0, split: split.value },
-    potOrder.value,
-  ),
+  splitValidity({ amountCents: amountCents.value ?? 0, split: split.value }, potOrder.value),
 )
 
 const formatPercent = (hundredths: number) =>

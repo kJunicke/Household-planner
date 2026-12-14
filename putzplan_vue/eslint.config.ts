@@ -40,7 +40,7 @@ export default [
   // Custom rules außerhalb von defineConfigWithVueTs um Type-Issues zu vermeiden
   {
     rules: {
-      'vue/multi-word-component-names': 'off'
-    }
-  }
+      'vue/multi-word-component-names': 'off',
+    },
+  },
 ]

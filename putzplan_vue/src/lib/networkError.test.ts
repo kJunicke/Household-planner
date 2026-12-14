@@ -63,9 +63,9 @@ describe('isRetryLater: HTTP-Status', () => {
 
 describe('isRetryLater: Fehler, die zählen', () => {
   it('ein Programm-TypeError ohne postgrest-Hülle', () => {
-    expect(
-      isRetryLater(new TypeError("Cannot read properties of undefined (reading 'x')")),
-    ).toBe(false)
+    expect(isRetryLater(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(
+      false,
+    )
   })
 
   it('ein Error, dessen Text nur zufällig wie die Hülle anfängt', () => {

@@ -8,8 +8,8 @@ Tastaturbedienung sind kein Ziel, Gesten dürfen der einzige Weg sein.
 
 - Remote `origin`: `github.com/kJunicke/Household-planner`, öffentlich. **Ein Push auf `main` deployt sofort**
   auf GitHub Pages (`.github/workflows/deploy.yml`).
-- Prüfbefehle in `putzplan_vue/`, dieselben wie im Deploy: `npm run lint:check`, `npm run knip`, `npm test`,
-  `npm run build`.
+- Prüfbefehle in `putzplan_vue/`, dieselben wie im Deploy: `npm run lint:check`, `npm run format:check`,
+  `npm run knip`, `npm test`, `npm run build`.
 
 ## Prüfen
 

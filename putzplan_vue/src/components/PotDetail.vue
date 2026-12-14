@@ -381,10 +381,7 @@ const handleDelete = () => {
           <button
             v-else
             type="button"
-            :class="[
-              'expense-item repayment-item',
-              { [FLASH_CLASS]: flashedPotIds.has(entry.id) },
-            ]"
+            :class="['expense-item repayment-item', { [FLASH_CLASS]: flashedPotIds.has(entry.id) }]"
             :disabled="!isOpen || !!entry.repayment.settlement_id"
             @click="openEdit(entry)"
           >

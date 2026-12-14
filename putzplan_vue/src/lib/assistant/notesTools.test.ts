@@ -12,7 +12,9 @@ type Note = NotesToolStore['notes'][number]
 /** A stand-in for the notes store; `fail` makes every write report failure, as the real store does when logged out. */
 function fakeStore(notes: Partial<Note>[] = [], { fail = false } = {}) {
   const store = {
-    notes: notes.map((n) => ({ created_at: '2026-11-01T10:00:00Z', created_by: 'me', ...n }) as Note),
+    notes: notes.map(
+      (n) => ({ created_at: '2026-11-01T10:00:00Z', created_by: 'me', ...n }) as Note,
+    ),
     loadNotes: async () => {},
     createNote: async (content: string) => {
       if (fail) return null

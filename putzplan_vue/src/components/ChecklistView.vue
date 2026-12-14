@@ -770,7 +770,10 @@ onUnmounted(() => {
                       :key="item.item_id"
                       :item="item"
                       :data-item-id="item.packed ? null : item.item_id"
-                      :class="[{ 'row-moved': item.item_id === justMovedId }, flashed(item.item_id)]"
+                      :class="[
+                        { 'row-moved': item.item_id === justMovedId },
+                        flashed(item.item_id),
+                      ]"
                       @toggle="onItemToggle(item)"
                       @increment="onItemIncrement(item)"
                       @decrement="onItemDecrement(item)"

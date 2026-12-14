@@ -114,7 +114,13 @@ function fakeChecklist(
       const list = { list_id: `copy-${name}`, name, notes: null } as ChecklistList
       store.lists.push(list)
       for (const i of store.items.filter((i) => i.list_id === sourceId)) {
-        store.items.push({ ...i, item_id: `copy-${i.item_id}`, list_id: list.list_id, packed: false, packed_count: 0 })
+        store.items.push({
+          ...i,
+          item_id: `copy-${i.item_id}`,
+          list_id: list.list_id,
+          packed: false,
+          packed_count: 0,
+        })
       }
       store.currentListId = list.list_id
       return list
@@ -417,7 +423,14 @@ describe('update_checklist_entries', () => {
       {},
       {
         items: [
-          { item_id: 'g1', list_id: 'p1', name: 'Socken', quantity: 3, packed_count: 3, packed: true },
+          {
+            item_id: 'g1',
+            list_id: 'p1',
+            name: 'Socken',
+            quantity: 3,
+            packed_count: 3,
+            packed: true,
+          },
         ],
       },
     )
@@ -652,7 +665,9 @@ describe('delete_shopping_list', () => {
   it('lays a card naming the list with its open and bought items', async () => {
     const { shopping, run } = setup()
     const outcome = await run('delete_shopping_list', { list_id: 's1' })
-    expect(outcome.deleteCard!.what).toBe('Einkaufsliste „Einkauf“ mit 1 offenen und 1 gekauften Artikel')
+    expect(outcome.deleteCard!.what).toBe(
+      'Einkaufsliste „Einkauf“ mit 1 offenen und 1 gekauften Artikel',
+    )
     expect(shopping.lists).toHaveLength(1)
   })
 
@@ -666,9 +681,13 @@ describe('delete_shopping_list', () => {
 
   it('deletes once confirmed; taking it back returns the list with its categories and items, purchase history included', async () => {
     const { shopping, run } = setup()
-    const outcome = await (await run('delete_shopping_list', { list_id: 's1' })).deleteCard!.confirm()
+    const outcome = await (
+      await run('delete_shopping_list', { list_id: 's1' })
+    ).deleteCard!.confirm()
     expect(shopping.lists).toEqual([])
-    expect(outcome.summary).toBe('✓ gelöscht: Einkaufsliste „Einkauf“ mit 1 offenen und 1 gekauften Artikel')
+    expect(outcome.summary).toBe(
+      '✓ gelöscht: Einkaufsliste „Einkauf“ mit 1 offenen und 1 gekauften Artikel',
+    )
     expect(await outcome.undo!()).toBe(true)
     expect(shopping.lists.map((l) => l.list_id)).toEqual(['s1'])
     expect(shopping.categories.map((c) => c.category_id)).toEqual(['sc1'])
@@ -844,10 +863,15 @@ describe('checklist categories', () => {
   })
 
   it('says to Claude that a deleted category was empty, so no entry is claimed to have moved', async () => {
-    const { run } = setup({}, { ...seed, categories: [...seed.categories, { list_id: 'p1', name: 'Leer' }] })
+    const { run } = setup(
+      {},
+      { ...seed, categories: [...seed.categories, { list_id: 'p1', name: 'Leer' }] },
+    )
     const card = await run('delete_checklist_category', { list_id: 'p1', category: 'Leer' })
     const done = await card.deleteCard!.confirm()
-    expect(done.result).toBe('Gelöscht: Kategorie Leer (Urlaub). Sie war leer; kein Eintrag hat sich geändert.')
+    expect(done.result).toBe(
+      'Gelöscht: Kategorie Leer (Urlaub). Sie war leer; kein Eintrag hat sich geändert.',
+    )
   })
 
   it('rejects a category the list does not have', async () => {

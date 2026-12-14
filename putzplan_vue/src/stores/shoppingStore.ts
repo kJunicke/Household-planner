@@ -769,10 +769,7 @@ export const useShoppingStore = defineStore('shopping', () => {
         }
       }
       if (snapshot.items.length) {
-        const { data, error } = await supabase
-          .from('shopping_items')
-          .insert(itemRows)
-          .select()
+        const { data, error } = await supabase.from('shopping_items').insert(itemRows).select()
         if (error) throw error
         for (const row of (data ?? []) as ShoppingItem[]) {
           if (!items.value.some((i) => i.shopping_item_id === row.shopping_item_id)) {

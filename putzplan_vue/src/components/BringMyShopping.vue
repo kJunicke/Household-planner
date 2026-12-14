@@ -41,7 +41,9 @@ const status = computed(() => {
         >
           <span class="box"><i v-if="share.got" class="bi bi-check-lg"></i></span>
           <span class="text">
-            <span class="name">{{ share.count > 1 ? `${share.count}× ` : '' }}{{ thing.name }}</span>
+            <span class="name"
+              >{{ share.count > 1 ? `${share.count}× ` : '' }}{{ thing.name }}</span
+            >
             <small v-if="share.note">{{ share.note }}</small>
             <small v-if="thing.note"><i class="bi bi-chat-left-text"></i> {{ thing.note }}</small>
           </span>

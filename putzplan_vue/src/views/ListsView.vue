@@ -37,10 +37,7 @@ const selectTab = (tab: ListArea) => {
       >
         <i class="bi bi-bag-check me-1"></i> Packlisten
       </button>
-      <button
-        :class="['subtab-chip', activeTab === 'todo' && 'active']"
-        @click="selectTab('todo')"
-      >
+      <button :class="['subtab-chip', activeTab === 'todo' && 'active']" @click="selectTab('todo')">
         <i class="bi bi-check2-square me-1"></i> To-do
       </button>
       <button
