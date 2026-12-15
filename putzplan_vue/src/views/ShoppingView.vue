@@ -18,6 +18,8 @@ import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
+import { clampQuantity } from '@/lib/clampQuantity'
+import { nameSuggestions } from '@/lib/nameSuggestions'
 import { useGuestShareStore } from '@/stores/guestShareStore'
 import { flashedShoppingIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
@@ -263,7 +265,7 @@ const openTopQty = () => {
   topQtyOpen.value = true
 }
 const closeTopQty = () => {
-  topQty.value = Math.max(1, Math.floor(Number(topQty.value) || 1))
+  topQty.value = clampQuantity(topQty.value)
   topQtyOpen.value = false
 }
 
@@ -298,7 +300,7 @@ const handleAddItem = async () => {
     return
   }
 
-  const qty = Math.max(1, Math.floor(Number(topQty.value) || 1))
+  const qty = clampQuantity(topQty.value)
   const category = await ensureCategory(topCategory.value)
   resetTopBar()
   await shoppingStore.createItem({ name: value, category, quantity: qty })
@@ -323,22 +325,8 @@ const handleInputBlur = () => {
 }
 
 // --- Per-section add line ----------------------------------------------------
-const suggestionsFor = (group: ShoppingCategoryGroup): string[] => {
-  const q = (addDraft.value[group.key] ?? '').trim().toLowerCase()
-  if (!q) return []
-  const inSection = new Set(group.items.map((i) => i.name.trim().toLowerCase()))
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of shoppingStore.items) {
-    const name = it.name.trim()
-    const lower = name.toLowerCase()
-    if (!lower.includes(q) || inSection.has(lower) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
+const suggestionsFor = (group: ShoppingCategoryGroup): string[] =>
+  nameSuggestions(addDraft.value[group.key] ?? '', shoppingStore.items, group.items)
 
 // Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
 // aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
@@ -356,15 +344,14 @@ const openQtyField = (key: string) => {
   qtyFieldOpen.value.add(key)
 }
 const closeQtyField = (key: string) => {
-  const qty = Math.max(1, Math.floor(Number(addQty.value[key]) || 1))
-  addQty.value[key] = qty
+  addQty.value[key] = clampQuantity(addQty.value[key])
   qtyFieldOpen.value.delete(key)
 }
 
 const handleSectionAdd = async (group: ShoppingCategoryGroup) => {
   const name = (addDraft.value[group.key] ?? '').trim()
   if (!name) return
-  const qty = Math.max(1, Math.floor(Number(addQty.value[group.key]) || 1))
+  const qty = clampQuantity(addQty.value[group.key])
   // Clear the input immediately (optimistic) rather than after the sync round-trip.
   addDraft.value[group.key] = ''
   addQty.value[group.key] = 1

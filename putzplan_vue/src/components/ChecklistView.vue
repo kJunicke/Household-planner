@@ -12,7 +12,7 @@ import type { ChecklistStore } from '@/stores/createChecklistStore'
 import type { CategoryGroup, ChecklistItem } from '@/types/Checklist'
 import type { ImportSource } from '@/types/CategoryImport'
 import { categoryColor } from '@/lib/categoryColor'
-import { categoryRank, compareCategoryGroups, normalizeCategoryName } from '@/lib/categoryOrder'
+import { categoryRank, compareCategoryGroups } from '@/lib/categoryOrder'
 import { useGraceWindow } from '@/composables/useGraceWindow'
 import { useCategoryRail } from '@/composables/useCategoryRail'
 import { useCategoryDrag } from '@/composables/useCategoryDrag'
@@ -27,6 +27,8 @@ import ListAddBar from '@/components/ListAddBar.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
+import { clampQuantity } from '@/lib/clampQuantity'
+import { nameSuggestions } from '@/lib/nameSuggestions'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
 import { categoryHighlightId } from '@/lib/assistant/listTools'
@@ -234,22 +236,8 @@ const openAddLine = (group: CategoryGroup) => {
 // --- Name suggestions (from all items across the household's lists) ---------
 const suggestFocusKey = ref<string | null>(null)
 
-const suggestionsFor = (group: CategoryGroup): string[] => {
-  const q = normalizeCategoryName(addDraft.value[group.key] ?? '')
-  if (!q) return []
-  const inSection = new Set(group.items.map((i) => normalizeCategoryName(i.name)))
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of store.items) {
-    const name = it.name.trim()
-    const lower = normalizeCategoryName(name)
-    if (!lower.includes(q) || inSection.has(lower) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
+const suggestionsFor = (group: CategoryGroup): string[] =>
+  nameSuggestions(addDraft.value[group.key] ?? '', store.items, group.items)
 
 // Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
 // aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
@@ -274,15 +262,14 @@ const openQtyField = (key: string) => {
 }
 
 const closeQtyField = (key: string) => {
-  const qty = Math.max(1, Math.floor(Number(addQty.value[key]) || 1))
-  addQty.value[key] = qty
+  addQty.value[key] = clampQuantity(addQty.value[key])
   qtyFieldOpen.value.delete(key)
 }
 
 const handleSectionAdd = async (group: CategoryGroup) => {
   const name = (addDraft.value[group.key] ?? '').trim()
   if (!name) return
-  const qty = Math.max(1, Math.floor(Number(addQty.value[group.key]) || 1))
+  const qty = clampQuantity(addQty.value[group.key])
   await store.addItem(name, group.category, qty)
   addDraft.value[group.key] = ''
   addQty.value[group.key] = 1
@@ -291,21 +278,7 @@ const handleSectionAdd = async (group: CategoryGroup) => {
 
 // --- Obere Leiste -----------------------------------------------------------
 /** Namensvorschläge aus allen Listen des Haushalts, höchstens fünf. */
-const topNameSuggestions = (query: string): string[] => {
-  const q = normalizeCategoryName(query)
-  if (!q) return []
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of store.items) {
-    const name = it.name.trim()
-    const lower = normalizeCategoryName(name)
-    if (!lower.includes(q) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
+const topNameSuggestions = (query: string): string[] => nameSuggestions(query, store.items)
 
 /**
  * Ein getippter Kategoriename, den es noch nicht gibt, wird beim Speichern
