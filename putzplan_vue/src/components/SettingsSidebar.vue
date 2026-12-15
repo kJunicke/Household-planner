@@ -3,9 +3,8 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/authStore'
 import { useHouseholdStore } from '../stores/householdStore'
-import { MEMBER_COLORS, DEFAULT_MEMBER_COLOR } from '../lib/memberColors'
+import { DEFAULT_MEMBER_COLOR } from '../lib/memberColors'
 import { MIN_WEEKLY_GOAL_POINTS, MAX_WEEKLY_GOAL_POINTS } from '../stores/householdStore'
-import { WEEK_DAY_LABELS } from '../lib/weekWindow'
 import { weeklyGoalError } from '../lib/weeklyGoalForm'
 import WeeklyGoalConfirmModal from './WeeklyGoalConfirmModal.vue'
 import LogoutConfirmModal from './LogoutConfirmModal.vue'
@@ -14,8 +13,11 @@ import GuestShareOverview from './GuestShareOverview.vue'
 import { useShoppingStore } from '../stores/shoppingStore'
 import { usePackingStore } from '../stores/packingStore'
 import { useTodoStore } from '../stores/todoStore'
-import { DISPLAY_NAME_MAX_LENGTH, HOUSEHOLD_NAME_MAX_LENGTH } from '@/lib/limits'
 import { normalizeHouseholdName } from '@/lib/householdName'
+import HouseholdSection from './settings/HouseholdSection.vue'
+import MembersSection from './settings/MembersSection.vue'
+import ProfileSection from './settings/ProfileSection.vue'
+import WeeklyGoalSection from './settings/WeeklyGoalSection.vue'
 
 const props = defineProps<{
   open: boolean
@@ -29,11 +31,13 @@ const router = useRouter()
 const authStore = useAuthStore()
 const householdStore = useHouseholdStore()
 
+// Der Zustand der Abschnitte liegt hier und nicht in den Abschnitts-
+// Komponenten unter `settings/`: der Inhalt der Sidebar wird beim Schließen
+// ausgehängt (`v-if` am `<aside>`), Profil-Bearbeitung und laufende
+// Speicherungen sollen das aber überdauern wie bisher.
 const isEditingName = ref(false)
 const newDisplayName = ref('')
 const newUserColor = ref('')
-
-const predefinedColors = MEMBER_COLORS
 
 const closeSidebar = () => {
   emit('update:open', false)
@@ -112,15 +116,6 @@ const cancelEditingName = () => {
   newDisplayName.value = ''
 }
 
-const currentMemberName = computed(() => {
-  return householdStore.getCurrentMemberDisplayName()
-})
-
-const currentMemberColor = computed(() => {
-  const member = householdStore.householdMembers.find((m) => m.user_id === authStore.user?.id)
-  return member?.user_color || DEFAULT_MEMBER_COLOR
-})
-
 // ---------------------------------------------------------------
 // Haushaltsname
 //
@@ -160,8 +155,6 @@ const goalInput = ref<number | null>(null)
 const weekStartInput = ref<number>(1)
 const showGoalConfirm = ref(false)
 const savingGoal = ref(false)
-
-const weekDayOptions = WEEK_DAY_LABELS.map((label, value) => ({ value, label }))
 
 /** Die Eingabefelder mit dem aktuellen Stand des Haushalts füllen. */
 const resetGoalForm = () => {
@@ -286,185 +279,48 @@ const buildDate = __BUILD_DATE__
           <!-- Haushalt Info Section -->
           <section class="sidebar-section">
             <h3>Haushalt</h3>
-            <div class="info-item">
-              <span class="info-label">Name:</span>
-              <span v-if="!isEditingHouseholdName" class="info-value-row">
-                <span class="info-value">{{ householdStore.currentHousehold?.name }}</span>
-                <button
-                  class="rename-btn"
-                  @click="startEditingHouseholdName"
-                  title="Haushalt umbenennen"
-                  aria-label="Haushalt umbenennen"
-                >
-                  <i class="bi bi-pencil"></i>
-                </button>
-              </span>
-              <div v-else class="household-name-edit">
-                <input
-                  v-model="householdNameInput"
-                  :maxlength="HOUSEHOLD_NAME_MAX_LENGTH"
-                  type="text"
-                  class="form-control"
-                  placeholder="Name des Haushalts"
-                  @keyup.enter="saveHouseholdName"
-                  @keyup.escape="cancelEditingHouseholdName"
-                />
-                <p v-if="!householdNameValid" class="household-name-error">
-                  Der Name darf nicht leer sein
-                </p>
-                <div class="d-flex gap-2">
-                  <button
-                    @click="saveHouseholdName"
-                    class="btn btn-primary btn-sm flex-1"
-                    :disabled="!householdNameValid || savingHouseholdName"
-                  >
-                    <i class="bi bi-check-lg"></i> Speichern
-                  </button>
-                  <button
-                    @click="cancelEditingHouseholdName"
-                    class="btn btn-secondary btn-sm flex-1"
-                  >
-                    <i class="bi bi-x-lg"></i> Abbrechen
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div class="info-item">
-              <span class="info-label">Einladungs-Code:</span>
-              <span class="info-value-row">
-                <span class="info-value mono">{{
-                  householdStore.currentHousehold?.invite_code
-                }}</span>
-                <button
-                  class="copy-btn"
-                  @click="copyInviteCode"
-                  :title="codeCopied ? 'Kopiert!' : 'Code kopieren'"
-                >
-                  <i :class="codeCopied ? 'bi bi-check-lg' : 'bi bi-clipboard'"></i>
-                </button>
-              </span>
-            </div>
+            <HouseholdSection
+              v-model:name-input="householdNameInput"
+              :editing="isEditingHouseholdName"
+              :name-valid="householdNameValid"
+              :saving="savingHouseholdName"
+              :code-copied="codeCopied"
+              @start-edit="startEditingHouseholdName"
+              @cancel-edit="cancelEditingHouseholdName"
+              @save="saveHouseholdName"
+              @copy-code="copyInviteCode"
+            />
           </section>
 
           <!-- Mitglieder Section -->
           <section class="sidebar-section">
             <h3>Mitglieder</h3>
-            <div v-if="householdStore.householdMembers.length > 0" class="members-list">
-              <div
-                v-for="member in householdStore.householdMembers"
-                :key="member.user_id"
-                class="member-item"
-              >
-                <div
-                  class="member-color"
-                  :style="{ backgroundColor: member.user_color || DEFAULT_MEMBER_COLOR }"
-                />
-                <span class="member-name">{{ member.display_name || 'Unbekannt' }}</span>
-              </div>
-            </div>
-            <div v-else class="text-muted">Keine Mitglieder</div>
+            <MembersSection />
           </section>
 
           <!-- Profil Section -->
           <section class="sidebar-section">
             <h3>Dein Profil</h3>
-
-            <div v-if="!isEditingName" class="profile-view">
-              <div class="profile-info">
-                <div class="profile-color-large" :style="{ backgroundColor: currentMemberColor }" />
-                <div class="profile-details">
-                  <div class="profile-name">{{ currentMemberName }}</div>
-                  <div class="profile-email">{{ authStore.user?.email }}</div>
-                </div>
-              </div>
-              <button @click="startEditingName" class="btn btn-outline-primary btn-sm w-100">
-                <i class="bi bi-pencil"></i> Profil bearbeiten
-              </button>
-            </div>
-
-            <div v-else class="profile-edit">
-              <input
-                v-model="newDisplayName"
-                :maxlength="DISPLAY_NAME_MAX_LENGTH"
-                type="text"
-                class="form-control mb-3"
-                placeholder="Dein Name"
-                @keyup.enter="saveDisplayName"
-                @keyup.escape="cancelEditingName"
-              />
-
-              <div class="color-picker-section mb-3">
-                <label class="color-label">Deine Farbe:</label>
-                <div class="color-grid">
-                  <button
-                    v-for="color in predefinedColors"
-                    :key="color"
-                    type="button"
-                    class="color-option"
-                    :class="{ selected: newUserColor === color }"
-                    :style="{ backgroundColor: color }"
-                    @click="newUserColor = color"
-                    :title="color"
-                  />
-                </div>
-              </div>
-
-              <div class="d-flex gap-2">
-                <button @click="saveDisplayName" class="btn btn-primary btn-sm flex-1">
-                  <i class="bi bi-check-lg"></i> Speichern
-                </button>
-                <button @click="cancelEditingName" class="btn btn-secondary btn-sm flex-1">
-                  <i class="bi bi-x-lg"></i> Abbrechen
-                </button>
-              </div>
-            </div>
+            <ProfileSection
+              v-model:display-name="newDisplayName"
+              v-model:user-color="newUserColor"
+              :editing="isEditingName"
+              @start-edit="startEditingName"
+              @save="saveDisplayName"
+              @cancel="cancelEditingName"
+            />
           </section>
 
           <!-- Wochenziel Section -->
           <section v-if="householdStore.currentHousehold" class="sidebar-section">
             <h3>Wochenziel</h3>
-
-            <div class="goal-field">
-              <label for="weekly-goal-points" class="goal-label">Punkte pro Woche</label>
-              <input
-                id="weekly-goal-points"
-                v-model.number="goalInput"
-                type="number"
-                inputmode="numeric"
-                class="form-control goal-input"
-                :min="MIN_WEEKLY_GOAL_POINTS"
-                :max="MAX_WEEKLY_GOAL_POINTS"
-                step="1"
-              />
-              <p v-if="goalError" class="goal-error">{{ goalError }}</p>
-              <p v-else class="goal-hint">
-                Aktuell {{ householdStore.weeklyTotalPoints }} von
-                {{ householdStore.weeklyGoalPoints }} Punkten in dieser Woche.
-              </p>
-            </div>
-
-            <div class="goal-field">
-              <label for="week-start-day" class="goal-label">Woche beginnt am</label>
-              <select
-                id="week-start-day"
-                v-model.number="weekStartInput"
-                class="form-select goal-input"
-              >
-                <option v-for="day in weekDayOptions" :key="day.value" :value="day.value">
-                  {{ day.label }}
-                </option>
-              </select>
-              <p class="goal-hint">Ein neuer Wochenstart greift erst ab der nächsten Woche.</p>
-            </div>
-
-            <button
-              type="button"
-              class="btn btn-primary w-100 goal-save"
-              :disabled="!canSaveGoal"
-              @click="openGoalConfirm"
-            >
-              <i class="bi bi-check-lg"></i> Wochenziel speichern
-            </button>
+            <WeeklyGoalSection
+              v-model:goal="goalInput"
+              v-model:week-start="weekStartInput"
+              :error="goalError"
+              :can-save="canSaveGoal"
+              @save="openGoalConfirm"
+            />
           </section>
 
           <!-- Richtwerte: die Eichung der Punkte, beim Wochenziel -->
@@ -645,227 +501,6 @@ const buildDate = __BUILD_DATE__
   margin-bottom: var(--spacing-md);
 }
 
-/* Info Items */
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: var(--spacing-sm) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.info-item:last-child {
-  border-bottom: none;
-}
-
-.info-label {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
-
-.info-value {
-  font-size: 0.9375rem;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-.info-value.mono {
-  font-family: 'Courier New', monospace;
-  letter-spacing: 0.05em;
-}
-
-.info-value-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* Kleiner Symbolknopf neben einem Wert: Code kopieren, Haushalt umbenennen. */
-.copy-btn,
-.rename-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--transition-base);
-}
-
-.copy-btn:hover,
-.rename-btn:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--color-background);
-}
-
-.household-name-edit {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-/* Members List */
-.members-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.member-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm);
-  background: var(--color-background);
-  border-radius: var(--radius-md);
-}
-
-.member-color {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 2px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-.member-name {
-  font-size: 0.9375rem;
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-/* Profile View */
-.profile-view {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-}
-
-.profile-info {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md);
-  background: var(--color-background);
-  border-radius: var(--radius-md);
-}
-
-.profile-color-large {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  border: 3px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-.profile-details {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.profile-name {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.profile-email {
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-}
-
-/* Profile Edit */
-.profile-edit {
-  display: flex;
-  flex-direction: column;
-}
-
-.color-picker-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.color-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.color-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: var(--spacing-sm);
-}
-
-.color-option {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 2px solid var(--color-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  padding: 0;
-}
-
-.color-option:hover {
-  transform: scale(1.1);
-  border-color: var(--color-text-primary);
-}
-
-.color-option.selected {
-  border: 3px solid var(--color-text-primary);
-  box-shadow:
-    0 0 0 2px var(--color-background-elevated),
-    0 0 0 4px var(--color-primary);
-  transform: scale(1.1);
-}
-
-/* Wochenziel */
-.goal-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  margin-bottom: var(--spacing-md);
-}
-
-.goal-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.goal-input {
-  min-height: var(--touch-target-min);
-}
-
-.goal-hint,
-.goal-error,
-.household-name-error {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-}
-
-.goal-error,
-.household-name-error {
-  color: var(--color-danger);
-}
-
-.goal-save {
-  min-height: var(--touch-target-min);
-}
-
 /* Sidebar Footer */
 .sidebar-footer {
   padding: var(--spacing-lg);
@@ -885,15 +520,5 @@ const buildDate = __BUILD_DATE__
   opacity: 0.7;
   user-select: text;
   -webkit-user-select: text;
-}
-
-/* Utilities */
-.text-muted {
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-}
-
-.flex-1 {
-  flex: 1;
 }
 </style>
