@@ -11,6 +11,7 @@ import type { BringList, BringShare, BringThing } from '@/types/Bring'
 import { coverage, sameThing, withCount } from '@/lib/bringRules'
 import { BRING_COUNT_MAX } from '@/lib/limits'
 import { guestLinkLoss, label, outcomeOf, type ListToolStores } from './listTools'
+import { askToDelete, error, idList } from './toolKit'
 import type { AssistantPage, AssistantTool, Change, ChangedEntry, ToolOutcome } from './tools'
 
 /** Der Teil des Stores, den die Werkzeuge brauchen. */
@@ -49,7 +50,7 @@ async function onList(
   const listId = String(input.list_id ?? '')
   const list = stores.bring.lists.find((l) => l.list_id === listId)
   if (list) return run(stores, list, input)
-  return { result: `Unbekannte list_id ${listId} (keine Mitbringliste)`, isError: true }
+  return error(`Unbekannte list_id ${listId} (keine Mitbringliste)`)
 }
 
 const objects = (value: unknown) => (Array.isArray(value) ? (value as Input[]) : [])
@@ -81,7 +82,7 @@ function createReport() {
     outcome: (): ToolOutcome => {
       const hint = hints.join('; ')
       if (done.length + failed.length === 0) {
-        return { result: `Nichts geändert. ${hint}`, isError: true }
+        return error(`Nichts geändert. ${hint}`)
       }
       const outcome = outcomeOf(done, failed, changes, changed, {
         result: `Erledigt: ${done.join('; ')}`,
@@ -299,13 +300,11 @@ async function setShares(stores: Stores, input: Input): Promise<ToolOutcome> {
   return report.outcome()
 }
 
-const idsOf = (input: Input) => (Array.isArray(input.thing_ids) ? input.thing_ids.map(String) : [])
-
 async function checkMyThings(stores: Stores, input: Input): Promise<ToolOutcome> {
   const { bring } = stores
   const got = input.got !== false
   const report = createReport()
-  for (const id of idsOf(input)) {
+  for (const id of idList(input.thing_ids)) {
     const found = findOrHint(stores, id, report)
     if (!found) continue
     const { list, thing } = found
@@ -355,10 +354,10 @@ async function updateThings(stores: Stores, input: Input): Promise<ToolOutcome> 
 
 async function deleteThings(stores: Stores, input: Input): Promise<ToolOutcome> {
   const { bring } = stores
-  const ids = idsOf(input)
+  const ids = idList(input.thing_ids)
   const targets = ids.flatMap((id) => findThing(stores, id) ?? [])
   if (targets.length === 0 || targets.length < ids.length) {
-    return { result: `Nichts gelöscht, unbekannte thing_ids in: ${ids.join(', ')}`, isError: true }
+    return error(`Nichts gelöscht, unbekannte thing_ids in: ${ids.join(', ')}`)
   }
   // Mit der Sache verschwindet, was andere dafür zugesagt haben.
   const what = targets.map(({ thing }) => {
@@ -367,34 +366,28 @@ async function deleteThings(stores: Stores, input: Input): Promise<ToolOutcome> 
     return names ? `${thing.name} (zugesagt von ${names})` : thing.name
   })
   const lists = [...new Set(targets.map((t) => t.list.name))]
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `${what.join(', ')} (${lists.join(', ')})`,
-      confirm: async () => {
-        const report = createReport()
-        for (const { list, thing } of targets) {
-          const { participants, shares } = bring.snapshot(list.list_id)
-          if (!(await bring.deleteThing(thing))) {
-            report.failed(thing.name)
-            continue
-          }
-          report.done(
-            thing,
-            `gelöscht: ${thing.name} (${list.name})`,
-            () =>
-              bring.restore({
-                participants,
-                things: [thing],
-                shares: shares.filter((s) => s.thing_id === thing.thing_id),
-              }),
-            true,
-          )
-        }
-        return report.outcome()
-      },
-    },
-  }
+  return askToDelete(`${what.join(', ')} (${lists.join(', ')})`, async () => {
+    const report = createReport()
+    for (const { list, thing } of targets) {
+      const { participants, shares } = bring.snapshot(list.list_id)
+      if (!(await bring.deleteThing(thing))) {
+        report.failed(thing.name)
+        continue
+      }
+      report.done(
+        thing,
+        `gelöscht: ${thing.name} (${list.name})`,
+        () =>
+          bring.restore({
+            participants,
+            things: [thing],
+            shares: shares.filter((s) => s.thing_id === thing.thing_id),
+          }),
+        true,
+      )
+    }
+    return report.outcome()
+  })
 }
 
 async function deleteList(stores: Stores, list: BringList): Promise<ToolOutcome> {
@@ -416,30 +409,23 @@ async function deleteList(stores: Stores, list: BringList): Promise<ToolOutcome>
   const guestLoss = guests.length
     ? `; mit Rückgängig kommt nicht zurück, was Gäste zugesagt haben (${guests.join(', ')})`
     : ''
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `${what}${guestLoss}${await guestLinkLoss(stores, listId)}`,
-      confirm: async () => {
-        if (!(await bring.deleteList(listId))) {
-          return {
-            result: 'Löschen fehlgeschlagen',
-            isError: true,
-            summary: `✗ nicht gelöscht: ${what}`,
-          }
-        }
-        const summary = `✓ gelöscht: ${what}`
-        const undo = () => bring.restore(snapshot)
-        return {
-          result: `Gelöscht: ${what}.`,
-          summary,
-          undo,
-          changes: [{ summary, undo }],
-          changed: [{ id: listId, page: pageOf(listId), removed: true }],
-        }
-      },
-    },
-  }
+  return askToDelete(`${what}${guestLoss}${await guestLinkLoss(stores, listId)}`, async () => {
+    if (!(await bring.deleteList(listId))) {
+      return {
+        ...error('Löschen fehlgeschlagen'),
+        summary: `✗ nicht gelöscht: ${what}`,
+      }
+    }
+    const summary = `✓ gelöscht: ${what}`
+    const undo = () => bring.restore(snapshot)
+    return {
+      result: `Gelöscht: ${what}.`,
+      summary,
+      undo,
+      changes: [{ summary, undo }],
+      changed: [{ id: listId, page: pageOf(listId), removed: true }],
+    }
+  })
 }
 
 /**

@@ -25,6 +25,7 @@ import {
   type ChangedEntry,
   type ToolOutcome,
 } from './tools'
+import { askToDelete, error, idList } from './toolKit'
 import type { BringToolStore } from './bringTools'
 import { hasGuestLink, type GuestLinkStore } from './guestLinks'
 
@@ -119,10 +120,8 @@ async function findEntry(stores: ListToolStores, entryId: string) {
   return null
 }
 
-const unknownList = (listId: string): ToolOutcome => ({
-  result: `Unbekannte list_id ${listId} (keine Packliste und keine To-do-Liste)`,
-  isError: true,
-})
+const unknownList = (listId: string): ToolOutcome =>
+  error(`Unbekannte list_id ${listId} (keine Packliste und keine To-do-Liste)`)
 
 const sameName = (a: string, b: string) => normalizeCategoryName(a) === normalizeCategoryName(b)
 
@@ -143,8 +142,7 @@ export function outcomeOf(
   const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
   if (done.length === 0) {
     return {
-      result: `${texts.nothing}${notDone}`,
-      isError: true,
+      ...error(`${texts.nothing}${notDone}`),
       ...(failed.length ? { summary: `✗ ${texts.failedSummary}: ${failed.join(', ')}` } : {}),
     }
   }
@@ -257,7 +255,7 @@ async function addEntries(stores: ListToolStores, input: Record<string, unknown>
     done.push(label(name, quantity))
   }
   if (done.length === 0 && failed.length === 0) {
-    return { result: 'Keine Einträge angegeben', isError: true }
+    return error('Keine Einträge angegeben')
   }
   return outcomeOf(done, failed, changes, changed, {
     result: `Erledigt auf „${list.name}“: ${done.join(', ')}`,
@@ -266,9 +264,6 @@ async function addEntries(stores: ListToolStores, input: Record<string, unknown>
     failedSummary: 'nicht hinzugefügt',
   })
 }
-
-const idsOf = (input: Record<string, unknown>) =>
-  Array.isArray(input.entry_ids) ? (input.entry_ids as unknown[]).map(String) : []
 
 async function updateEntries(stores: ListToolStores, input: Record<string, unknown>) {
   const wanted = (Array.isArray(input.entries) ? input.entries : []) as {
@@ -349,7 +344,7 @@ async function updateEntries(stores: ListToolStores, input: Record<string, unkno
     done.push(line)
   }
   if (unknown.length && done.length === 0 && failed.length === 0) {
-    return { result: `Unbekannte entry_ids: ${unknown.join(', ')}`, isError: true }
+    return error(`Unbekannte entry_ids: ${unknown.join(', ')}`)
   }
   const outcome = outcomeOf(done, failed, changes, changed, {
     result: `Geändert: ${done.join('; ')}`,
@@ -370,7 +365,7 @@ async function checkEntries(stores: ListToolStores, input: Record<string, unknow
   const failed: string[] = []
   const changes: Change[] = []
   const changed: ChangedEntry[] = []
-  for (const id of idsOf(input)) {
+  for (const id of idList(input.entry_ids)) {
     const found = await findEntry(stores, id)
     if (!found) {
       unknown.push(id)
@@ -420,14 +415,13 @@ async function deleteEntries(
   stores: ListToolStores,
   input: Record<string, unknown>,
 ): Promise<ToolOutcome> {
-  const ids = idsOf(input)
+  const ids = idList(input.entry_ids)
   const found = await Promise.all(ids.map((id) => findEntry(stores, id)))
   const unknown = ids.filter((_, n) => !found[n])
-  if (unknown.length)
-    return { result: `Unbekannte entry_ids: ${unknown.join(', ')}`, isError: true }
+  if (unknown.length) return error(`Unbekannte entry_ids: ${unknown.join(', ')}`)
   // Der Stand von jetzt: was die Karte nennt, wird gelöscht und zurückgeholt.
   const targets = found.map((f) => ({ ...f!, entry: { ...f!.entry } }))
-  if (targets.length === 0) return { result: 'Keine Einträge angegeben', isError: true }
+  if (targets.length === 0) return error('Keine Einträge angegeben')
   const byList = new Map<string, typeof targets>()
   for (const t of targets) byList.set(t.list.list_id, [...(byList.get(t.list.list_id) ?? []), t])
   const what = [...byList.values()]
@@ -439,35 +433,29 @@ async function deleteEntries(
     )
     .join('; ')
 
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what,
-      confirm: async () => {
-        const done: string[] = []
-        const failed: string[] = []
-        const changes: Change[] = []
-        for (const { store, entry, list } of targets) {
-          if (!(await store.removeItem(entry.item_id))) {
-            failed.push(entry.name)
-            continue
-          }
-          const line = describeEntries([entry], list.name)
-          done.push(line)
-          changes.push({
-            summary: `✓ gelöscht: ${line}`,
-            undo: () => store.restore({ items: [entry] }),
-          })
-        }
-        return outcomeOf(done, failed, changes, [], {
-          result: `Gelöscht: ${done.join('; ')}`,
-          summary: `✓ gelöscht: ${done.join('; ')}`,
-          nothing: 'Nichts gelöscht.',
-          failedSummary: 'nicht gelöscht',
-        })
-      },
-    },
-  }
+  return askToDelete(what, async () => {
+    const done: string[] = []
+    const failed: string[] = []
+    const changes: Change[] = []
+    for (const { store, entry, list } of targets) {
+      if (!(await store.removeItem(entry.item_id))) {
+        failed.push(entry.name)
+        continue
+      }
+      const line = describeEntries([entry], list.name)
+      done.push(line)
+      changes.push({
+        summary: `✓ gelöscht: ${line}`,
+        undo: () => store.restore({ items: [entry] }),
+      })
+    }
+    return outcomeOf(done, failed, changes, [], {
+      result: `Gelöscht: ${done.join('; ')}`,
+      summary: `✓ gelöscht: ${done.join('; ')}`,
+      nothing: 'Nichts gelöscht.',
+      failedSummary: 'nicht gelöscht',
+    })
+  })
 }
 
 /**
@@ -489,8 +477,7 @@ async function resetChecklist(stores: ListToolStores, input: Record<string, unkn
   }
   if (!(await store.resetAllUnpacked(listId, { quiet: true }))) {
     return {
-      result: 'Zurücksetzen fehlgeschlagen',
-      isError: true,
+      ...error('Zurücksetzen fehlgeschlagen'),
       summary: `✗ nicht zurückgesetzt: ${list.name}`,
     }
   }
@@ -522,12 +509,12 @@ const NEW_KIND = {
 
 async function createList(stores: ListToolStores, input: Record<string, unknown>) {
   const kind = NEW_KIND[String(input.kind) as keyof typeof NEW_KIND]
-  if (!kind) return { result: `Unbekannte Listenart ${String(input.kind)}`, isError: true }
+  if (!kind) return error(`Unbekannte Listenart ${String(input.kind)}`)
   const name = String(input.name ?? '').trim()
-  if (!name) return { result: 'Kein Name angegeben', isError: true }
+  if (!name) return error('Kein Name angegeben')
   const created = await stores[kind.area].createList(name)
   if (!created) {
-    return { result: 'Anlegen fehlgeschlagen', isError: true, summary: `✗ nicht angelegt: ${name}` }
+    return { ...error('Anlegen fehlgeschlagen'), summary: `✗ nicht angelegt: ${name}` }
   }
   const listId = created.list_id
   const summary = `✓ neue ${kind.label}: ${name}`
@@ -556,13 +543,12 @@ async function copyChecklist(stores: ListToolStores, input: Record<string, unkno
   const found = await findList(stores, listId)
   if (!found) return unknownList(listId)
   const name = String(input.name ?? '').trim()
-  if (!name) return { result: 'Kein Name angegeben', isError: true }
+  if (!name) return error('Kein Name angegeben')
   const { store, list, kind } = found
   const copy = await store.copyList(listId, name, { quiet: true })
   if (!copy) {
     return {
-      result: 'Kopieren fehlgeschlagen',
-      isError: true,
+      ...error('Kopieren fehlgeschlagen'),
       summary: `✗ nicht kopiert: ${list.name}`,
     }
   }
@@ -607,14 +593,13 @@ async function renameList(stores: ListToolStores, input: Record<string, unknown>
   const listId = String(input.list_id ?? '')
   await Promise.all([ensureLoaded(stores.packing), ensureLoaded(stores.todo)])
   const list = findAnyList(stores, listId)
-  if (!list) return { result: `Unbekannte list_id ${listId}`, isError: true }
+  if (!list) return error(`Unbekannte list_id ${listId}`)
   const name = String(input.name ?? '').trim()
-  if (!name) return { result: 'Kein Name angegeben', isError: true }
+  if (!name) return error('Kein Name angegeben')
   const before = list.name
   if (!(await list.rename(name))) {
     return {
-      result: 'Umbenennen fehlgeschlagen',
-      isError: true,
+      ...error('Umbenennen fehlgeschlagen'),
       summary: `✗ nicht umbenannt: ${before}`,
     }
   }
@@ -641,8 +626,7 @@ async function setListNote(stores: ListToolStores, input: Record<string, unknown
   const note = String(input.note ?? '')
   if (!(await store.updateNotes(listId, note))) {
     return {
-      result: 'Speichern fehlgeschlagen',
-      isError: true,
+      ...error('Speichern fehlgeschlagen'),
       summary: '✗ Notiz nicht gespeichert',
     }
   }
@@ -684,24 +668,17 @@ async function deleteChecklist(
   const categories = store.categories.filter((c) => c.list_id === listId).map((c) => ({ ...c }))
   const entries = store.items.filter((i) => i.list_id === listId).map((i) => ({ ...i }))
   const what = `${KIND_LABEL[kind]} „${list.name}“ ${withEntries(entries.length)}`
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `${what}${await guestLinkLoss(stores, listId)}`,
-      confirm: async () => {
-        if (!(await store.deleteList(listId, { quiet: true }))) {
-          return {
-            result: 'Löschen fehlgeschlagen',
-            isError: true,
-            summary: `✗ nicht gelöscht: ${what}`,
-          }
-        }
-        const summary = `✓ gelöscht: ${what}`
-        const undo = () => store.restore({ list, categories, items: entries })
-        return { result: `Gelöscht: ${what}.`, summary, undo, changes: [{ summary, undo }] }
-      },
-    },
-  }
+  return askToDelete(`${what}${await guestLinkLoss(stores, listId)}`, async () => {
+    if (!(await store.deleteList(listId, { quiet: true }))) {
+      return {
+        ...error('Löschen fehlgeschlagen'),
+        summary: `✗ nicht gelöscht: ${what}`,
+      }
+    }
+    const summary = `✓ gelöscht: ${what}`
+    const undo = () => store.restore({ list, categories, items: entries })
+    return { result: `Gelöscht: ${what}.`, summary, undo, changes: [{ summary, undo }] }
+  })
 }
 
 /** „mit 2 offenen und 1 gekauften Artikel“ */
@@ -724,31 +701,24 @@ async function deleteShoppingList(
   const listId = String(input.list_id ?? '')
   const { shopping } = stores
   const found = shopping.lists.find((l) => l.list_id === listId)
-  if (!found) return { result: `Unbekannte list_id ${listId} (keine Einkaufsliste)`, isError: true }
+  if (!found) return error(`Unbekannte list_id ${listId} (keine Einkaufsliste)`)
   // Der Stand von jetzt, zum Zurückholen.
   const list = { ...found }
   const categories = shopping.categories.filter((c) => c.list_id === listId).map((c) => ({ ...c }))
   const items = shopping.items.filter((i) => i.list_id === listId).map((i) => ({ ...i }))
   const bought = items.filter((i) => i.purchased).length
   const what = `Einkaufsliste „${list.name}“ ${withArticles(items.length - bought, bought)}`
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `${what}${await guestLinkLoss(stores, listId)}`,
-      confirm: async () => {
-        if (!(await shopping.deleteList(listId))) {
-          return {
-            result: 'Löschen fehlgeschlagen',
-            isError: true,
-            summary: `✗ nicht gelöscht: ${what}`,
-          }
-        }
-        const summary = `✓ gelöscht: ${what}`
-        const undo = () => shopping.restoreList({ list, categories, items })
-        return { result: `Gelöscht: ${what}.`, summary, undo, changes: [{ summary, undo }] }
-      },
-    },
-  }
+  return askToDelete(`${what}${await guestLinkLoss(stores, listId)}`, async () => {
+    if (!(await shopping.deleteList(listId))) {
+      return {
+        ...error('Löschen fehlgeschlagen'),
+        summary: `✗ nicht gelöscht: ${what}`,
+      }
+    }
+    const summary = `✓ gelöscht: ${what}`
+    const undo = () => shopping.restoreList({ list, categories, items })
+    return { result: `Gelöscht: ${what}.`, summary, undo, changes: [{ summary, undo }] }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -764,10 +734,7 @@ async function findCategory(stores: ListToolStores, input: Record<string, unknow
   const row = categoryRow(found.store, listId, name)
   if (!row) {
     return {
-      error: {
-        result: `Die Liste „${found.list.name}“ hat keine Kategorie ${name}`,
-        isError: true,
-      },
+      error: error(`Die Liste „${found.list.name}“ hat keine Kategorie ${name}`),
     }
   }
   found.store.currentListId = listId
@@ -782,11 +749,11 @@ async function createCategory(stores: ListToolStores, input: Record<string, unkn
   const found = await findList(stores, listId)
   if (!found) return unknownList(listId)
   const name = String(input.name ?? '').trim()
-  if (!name) return { result: 'Kein Name angegeben', isError: true }
+  if (!name) return error('Kein Name angegeben')
   found.store.currentListId = listId
   const ensured = await ensureCategory(found, name)
   if (!ensured.name) {
-    return { result: 'Anlegen fehlgeschlagen', isError: true, summary: `✗ nicht angelegt: ${name}` }
+    return { ...error('Anlegen fehlgeschlagen'), summary: `✗ nicht angelegt: ${name}` }
   }
   if (!ensured.change) {
     return { result: `Die Kategorie ${ensured.name} gibt es schon auf „${found.list.name}“.` }
@@ -806,7 +773,7 @@ async function renameCategory(stores: ListToolStores, input: Record<string, unkn
   const { found, row, entries } = target
   const { store, list, page } = found
   const newName = String(input.new_name ?? '').trim()
-  if (!newName) return { result: 'Kein neuer Name angegeben', isError: true }
+  if (!newName) return error('Kein neuer Name angegeben')
   const merged = store.categories.find(
     (c) =>
       c.list_id === list.list_id && sameName(c.name, newName) && c.category_id !== row.category_id,
@@ -853,32 +820,26 @@ async function deleteCategory(
     : entries.length
       ? `${where}; ${countEntries(entries.length)} ${entries.length === 1 ? 'bleibt' : 'bleiben'} ohne Kategorie`
       : where
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what,
-      confirm: async () => {
-        store.currentListId = list.list_id
-        await store.deleteCategory(row.name, { withItems, quiet: true })
-        const summary = `✓ Kategorie gelöscht: ${row.name} (${list.name})`
-        const undo = async () => {
-          store.currentListId = list.list_id
-          if (withItems) return store.restore({ categories: [row], items: entries })
-          if (!(await store.restore({ categories: [row] }))) return false
-          for (const entry of entries) await store.moveItemToCategory(entry.item_id, row.name)
-          return true
-        }
-        // Ohne den Zusatz erfand Claude Einträge, die aus der leeren Kategorie gefallen seien.
-        const empty = entries.length === 0 ? ' Sie war leer; kein Eintrag hat sich geändert.' : ''
-        return {
-          result: `Gelöscht: ${what}.${empty}`,
-          summary,
-          undo,
-          changes: [{ summary, undo }],
-        }
-      },
-    },
-  }
+  return askToDelete(what, async () => {
+    store.currentListId = list.list_id
+    await store.deleteCategory(row.name, { withItems, quiet: true })
+    const summary = `✓ Kategorie gelöscht: ${row.name} (${list.name})`
+    const undo = async () => {
+      store.currentListId = list.list_id
+      if (withItems) return store.restore({ categories: [row], items: entries })
+      if (!(await store.restore({ categories: [row] }))) return false
+      for (const entry of entries) await store.moveItemToCategory(entry.item_id, row.name)
+      return true
+    }
+    // Ohne den Zusatz erfand Claude Einträge, die aus der leeren Kategorie gefallen seien.
+    const empty = entries.length === 0 ? ' Sie war leer; kein Eintrag hat sich geändert.' : ''
+    return {
+      result: `Gelöscht: ${what}.${empty}`,
+      summary,
+      undo,
+      changes: [{ summary, undo }],
+    }
+  })
 }
 
 export const checklistTools = (stores: ListToolStores): AssistantTool[] => [

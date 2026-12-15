@@ -29,15 +29,8 @@ import {
 } from '@/lib/taskSchedule'
 import type { AssistantTool, Change, ToolOutcome } from './tools'
 import type { TaskCompleteToolStore } from './taskCompleteTools'
-import {
-  changedTask,
-  dateOf,
-  invalidTitle,
-  loadedTasks,
-  QUIET,
-  TASK_ID,
-  WALL,
-} from './taskToolShared'
+import { askToDelete, error, oneChange, QUIET } from './toolKit'
+import { dateOf, invalidTitle, loadedTasks, TASK_ID, WALL } from './taskToolShared'
 
 /**
  * Die Teile von taskStore und householdStore, die die Werkzeuge brauchen.
@@ -135,9 +128,7 @@ async function readTasks(stores: TaskToolStores): Promise<ToolOutcome> {
 
 /** Ein Ergebnis aus genau einer rücknehmbaren Änderung an der Aufgabe `id`, die an der Wand aufleuchtet. */
 const changedOnWall = (id: string, result: string, change: Change) =>
-  changedTask(result, change, { id, page: WALL })
-
-const error = (result: string): ToolOutcome => ({ result, isError: true })
+  oneChange(result, change, { id, page: WALL })
 
 /** Die Hauptaufgabe zu `input.task_id`, oder das Fehlerergebnis für Claude. */
 async function findTask(
@@ -404,32 +395,28 @@ async function deleteTask(
   const { task_id: id, title } = found
   const history = await stores.tasks.fetchCompletions()
   const hasHistory = history.some((c) => c.task_id === id)
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      // Rückgängig scheitert am eindeutigen Titel, sobald inzwischen eine
-      // gleichnamige Aufgabe angelegt wurde (Duplikat): das sagt die Karte vorher.
-      what:
-        `Aufgabe „${title}“${hasHistory ? '; ihre Erledigungen bleiben im Verlauf' : ''}; ` +
-        'Rückgängig nur, solange keine neue Aufgabe so heißt',
-      confirm: async () => {
-        if (!(await stores.tasks.deleteTask(id, QUIET))) {
-          return { ...error('Nichts gelöscht.'), summary: `✗ Aufgabe nicht gelöscht: ${title}` }
-        }
-        const change: Change = {
-          summary: `✓ Aufgabe gelöscht: ${title}`,
-          // Scheitert, wenn inzwischen eine gleichnamige Aufgabe angelegt wurde (s. Karte).
-          undo: () => stores.tasks.restoreTask(id),
-        }
-        return changedTask(
-          `Aufgabe gelöscht (id ${id}); ihre Erledigungen bleiben im Verlauf.`,
-          change,
-          // Die App geht zur Wand; der Zettel leuchtet auf, wenn Rückgängig ihn zurückholt.
-          { id, page: WALL, removed: true },
-        )
-      },
+  // Rückgängig scheitert am eindeutigen Titel, sobald inzwischen eine
+  // gleichnamige Aufgabe angelegt wurde (Duplikat): das sagt die Karte vorher.
+  return askToDelete(
+    `Aufgabe „${title}“${hasHistory ? '; ihre Erledigungen bleiben im Verlauf' : ''}; ` +
+      'Rückgängig nur, solange keine neue Aufgabe so heißt',
+    async () => {
+      if (!(await stores.tasks.deleteTask(id, QUIET))) {
+        return { ...error('Nichts gelöscht.'), summary: `✗ Aufgabe nicht gelöscht: ${title}` }
+      }
+      const change: Change = {
+        summary: `✓ Aufgabe gelöscht: ${title}`,
+        // Scheitert, wenn inzwischen eine gleichnamige Aufgabe angelegt wurde (s. Karte).
+        undo: () => stores.tasks.restoreTask(id),
+      }
+      return oneChange(
+        `Aufgabe gelöscht (id ${id}); ihre Erledigungen bleiben im Verlauf.`,
+        change,
+        // Die App geht zur Wand; der Zettel leuchtet auf, wenn Rückgängig ihn zurückholt.
+        { id, page: WALL, removed: true },
+      )
     },
-  }
+  )
 }
 
 /** So viele Erledigungen nennt `read_task_history`, wenn Claude keine Zahl angibt. */
