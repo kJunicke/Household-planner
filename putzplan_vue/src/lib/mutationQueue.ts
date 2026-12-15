@@ -1,6 +1,7 @@
 // Generische Offline-Warteschlange.
 //
-// Verallgemeinerung der Mechanik, die im Einkaufs-Store inline liegt: Mutationen
+// Gemeinsam für Einkauf, Packliste und To-do (verallgemeinert aus der Mechanik,
+// die früher im Einkaufs-Store inline lag): Mutationen
 // werden optimistisch angewandt, in einer Warteschlange gehalten, im localStorage
 // gespiegelt und sequenziell abgearbeitet. Was hier NICHT liegt, ist das
 // Ausführen einer einzelnen Mutation — das ist Sache des Stores (`process`),
@@ -64,6 +65,13 @@ export interface MutationQueueOptions {
   ownsLegacy?: (legacy: PendingMutation[]) => boolean
   successToast?: string // z. B. 'Packliste synchronisiert'
   maxRetries?: number // Standard 5
+  /**
+   * Auch abspielen, wenn `navigator.onLine` false meldet (Einkauf). Der erste
+   * Versuch scheitert dann meist am Netz, und `runQueuePass` hält als „später"
+   * an, ohne zu zählen; meldet der Browser fälschlich offline, kommt die
+   * Änderung trotzdem an. Standard: ohne Netz sofort zurück.
+   */
+  attemptWhileOffline?: boolean
 }
 
 export interface MutationQueue {
@@ -73,7 +81,10 @@ export interface MutationQueue {
   add(m: Omit<PendingMutation, 'queueId' | 'timestamp' | 'retries'>): PendingMutation
   /** Alle wartenden Mutationen umschreiben (temp-ID → echte ID). */
   rewrite(fn: (m: PendingMutation) => void): void
-  /** Sequenziell abarbeiten; bei navigator.onLine false sofort zurück. */
+  /**
+   * Sequenziell abarbeiten; bei navigator.onLine false sofort zurück, außer
+   * für Gäste und mit `attemptWhileOffline`.
+   */
   sync(): Promise<void>
   /** Item-IDs mit wartender Mutation (für den Neuabgleich in loadItems). */
   pendingItemIds(): Set<string>
@@ -84,6 +95,13 @@ export interface MutationQueue {
    * Anlegen der Warteschlange kennt `ownsLegacy` sie meist noch nicht.
    */
   adoptLegacy(): void
+  /**
+   * Die gespeicherte Warteschlange des Besitzers neu lesen und die im
+   * Speicher dadurch ersetzen, samt Übernahme eines Altbestands — anders als
+   * `adoptLegacy` auch, wenn schon etwas wartet. Der Einkauf liest so nach
+   * jedem Laden der Artikel neu, wie schon vor der gemeinsamen Warteschlange.
+   */
+  reload(): void
 }
 
 export function createMutationQueue(opts: MutationQueueOptions): MutationQueue {
@@ -165,7 +183,7 @@ export function createMutationQueue(opts: MutationQueueOptions): MutationQueue {
   const sync = async () => {
     const key = owner.value
     const direct = isGuestOwner(key)
-    if (!navigator.onLine && !direct) return
+    if (!navigator.onLine && !direct && !opts.attemptWhileOffline) return
     if (!key || isSyncing.value || queue.value.length === 0) return
 
     console.log('🔄 Starting sync of', queue.value.length, 'mutations...')
@@ -243,5 +261,6 @@ export function createMutationQueue(opts: MutationQueueOptions): MutationQueue {
     pendingItemIds,
     isReconciling: () => reconciling,
     adoptLegacy,
+    reload: loadFromStorage,
   }
 }

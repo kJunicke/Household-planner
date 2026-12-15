@@ -407,3 +407,95 @@ describe('createMutationQueue — sync', () => {
     )
   })
 })
+
+describe('createMutationQueue — Einkauf (reload, attemptWhileOffline)', () => {
+  it('reload liest die gespeicherte Warteschlange neu und ersetzt die im Speicher', () => {
+    const { queue } = setup()
+    queue.add({ operation: 'delete', payload: { itemId: 'a' } })
+    const elsewhere = [stored({ queueId: 'from-storage' })]
+    storage.setItem(`${KEY}:${OWNER}`, JSON.stringify(elsewhere))
+
+    queue.reload()
+
+    expect(queue.queue.value).toEqual(elsewhere)
+  })
+
+  it('reload übernimmt einen Altbestand, sobald ownsLegacy ihn zuordnet', () => {
+    const legacy = [stored({ queueId: 'legacy', payload: { listId: 'list-1' } })]
+    storage.setItem(KEY, JSON.stringify(legacy))
+    let known = false
+    const { queue } = setup({ ownsLegacy: () => known })
+    expect(queue.queue.value).toEqual([])
+
+    known = true
+    queue.reload()
+
+    expect(queue.queue.value).toEqual(legacy)
+    expect(storage.getItem(KEY)).toBeNull()
+  })
+
+  it('reload leert für einen Gast, was nur im Speicher wartet', async () => {
+    let release!: () => void
+    const { queue } = setup({
+      owner: () => 'guest:user-3:hh-1',
+      process: () =>
+        new Promise<boolean>((resolve) => {
+          release = () => resolve(true)
+        }),
+    })
+    queue.add({ operation: 'delete', payload: { itemId: 'a' } })
+    queue.add({ operation: 'delete', payload: { itemId: 'b' } })
+
+    queue.reload()
+
+    expect(queue.queue.value).toEqual([])
+    release()
+    await vi.waitFor(() => expect(queue.isSyncing.value).toBe(false))
+  })
+
+  it('reload ohne Besitzer leert die Warteschlange', () => {
+    const owner = ref<string | null>(OWNER)
+    storage.setItem(`${KEY}:${OWNER}`, JSON.stringify([stored()]))
+    const queue = createMutationQueue({
+      storageKey: KEY,
+      owner: () => owner.value,
+      syncSourceKey: 'test',
+      process: async () => true,
+    })
+    owner.value = null
+    queue.reload()
+    expect(queue.queue.value).toEqual([])
+  })
+
+  it('attemptWhileOffline versucht trotz navigator.onLine false; der Netzfehler hält still an', async () => {
+    const reconcile = vi.fn()
+    const process = vi.fn(async () => {
+      throw fetchFailed
+    })
+    const { queue } = setup({ attemptWhileOffline: true, reconcile, process })
+    queue.add({ operation: 'delete', payload: { itemId: 'a' } })
+    nav.onLine = false
+
+    await queue.sync()
+
+    expect(process).toHaveBeenCalledOnce()
+    expect(queue.queue.value).toHaveLength(1)
+    expect(queue.queue.value[0].retries).toBe(0)
+    expect(showToast).not.toHaveBeenCalled()
+    expect(reconcile).not.toHaveBeenCalled()
+  })
+
+  it('attemptWhileOffline: gelingt der Versuch trotzdem, läuft alles wie online', async () => {
+    const reconcile = vi.fn()
+    const { queue, process } = setup({ attemptWhileOffline: true, reconcile })
+    queue.add({ operation: 'delete', payload: { itemId: 'a' } })
+    nav.onLine = false
+
+    await queue.sync()
+
+    expect(process).toHaveBeenCalledOnce()
+    expect(queue.queue.value).toEqual([])
+    expect(showToast).toHaveBeenCalledWith('Liste synchronisiert', 'success', 2000)
+    expect(reconcile).toHaveBeenCalledOnce()
+  })
+})
