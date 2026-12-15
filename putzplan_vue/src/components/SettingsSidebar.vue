@@ -6,6 +6,7 @@ import { useHouseholdStore } from '../stores/householdStore'
 import { MEMBER_COLORS, DEFAULT_MEMBER_COLOR } from '../lib/memberColors'
 import { MIN_WEEKLY_GOAL_POINTS, MAX_WEEKLY_GOAL_POINTS } from '../stores/householdStore'
 import { WEEK_DAY_LABELS } from '../lib/weekWindow'
+import { weeklyGoalError } from '../lib/weeklyGoalForm'
 import WeeklyGoalConfirmModal from './WeeklyGoalConfirmModal.vue'
 import LogoutConfirmModal from './LogoutConfirmModal.vue'
 import PointBenchmarkSettings from './PointBenchmarkSettings.vue'
@@ -168,17 +169,9 @@ const resetGoalForm = () => {
   weekStartInput.value = householdStore.selectedWeekStartDay
 }
 
-const goalError = computed(() => {
-  const value = goalInput.value
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return 'Bitte eine Punktzahl eintragen'
-  }
-  if (!Number.isInteger(value)) return 'Nur ganze Punkte'
-  if (value < MIN_WEEKLY_GOAL_POINTS || value > MAX_WEEKLY_GOAL_POINTS) {
-    return `Zwischen ${MIN_WEEKLY_GOAL_POINTS} und ${MAX_WEEKLY_GOAL_POINTS} Punkten`
-  }
-  return null
-})
+const goalError = computed(() =>
+  weeklyGoalError(goalInput.value, MIN_WEEKLY_GOAL_POINTS, MAX_WEEKLY_GOAL_POINTS),
+)
 
 const goalDirty = computed(
   () =>
