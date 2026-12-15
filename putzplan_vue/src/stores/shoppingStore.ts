@@ -13,7 +13,8 @@ import {
   buildCategoryOptions,
 } from '@/lib/categoryOrder'
 import { suggestCategory } from '@/lib/listCategories'
-import { pendingCategoryIds, runQueuePass, type QueuePassResult } from '@/lib/queueRetry'
+import { createMutationQueue } from '@/lib/mutationQueue'
+import { pendingCategoryIds } from '@/lib/queueRetry'
 import { keepPendingLocal } from '@/lib/rowMerge'
 import { withStatus } from '@/lib/networkError'
 import {
@@ -21,22 +22,17 @@ import {
   isGuestOwner,
   ownedKey,
   queueOwner,
-  readOwnedQueue,
-  removeFromOwnedQueue,
   removeKeysWithPrefix,
-  writeOwnedQueue,
 } from '@/lib/queueStorage'
 import { useHouseholdStore } from './householdStore'
 import { useAuthStore } from './authStore'
 import { useToastStore } from './toastStore'
-import { registerSyncSource } from '@/composables/useSyncStatus'
 import { onSessionEnd } from '@/lib/sessionEnd'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 
 // localStorage Keys
 const STORAGE_KEY_ITEMS = 'shopping_items_cache'
 const STORAGE_KEY_QUEUE = 'shopping_mutation_queue'
-const MAX_RETRIES = 5
 
 export interface ShoppingCategoryGroup {
   /** Real category label, or null for the Unkategorisiert bucket. */
@@ -58,8 +54,6 @@ export const useShoppingStore = defineStore('shopping', () => {
   const lists = ref<ShoppingList[]>([])
   const currentListId = ref<string | null>(null)
   const isLoading = ref(false)
-  const mutationQueue = ref<PendingMutation[]>([])
-  const isSyncing = ref(false)
 
   /** Kategorien des Haushalts — eigenständige Zeilen, auch ohne Produkte. */
   const categories = ref<ShoppingCategory[]>([])
@@ -110,51 +104,51 @@ export const useShoppingStore = defineStore('shopping', () => {
     }
   }
 
-  const saveQueueToStorage = (owner = storageOwner.value) => {
-    if (!owner) return
-    try {
-      writeOwnedQueue(localStorage, STORAGE_KEY_QUEUE, owner, mutationQueue.value)
-    } catch (error) {
-      console.error('Failed to save queue to storage:', error)
-    }
-  }
+  // Läuft gerade der Neuabgleich nach einem Durchlauf? Dann stößt `loadItems`
+  // keinen weiteren an: der eben fertige hat alles versucht, ein sofortiger
+  // zweiter wiederholte nur dieselben Fehlschläge samt Meldung. Ein eigener
+  // Merker statt `queue.isReconciling()`, weil auch der Nachlauf in
+  // `loadItems` ihn setzt.
+  let reconciling = false
+  // Trifft der Neuabgleich auf ein laufendes Laden, ist es meist genau das, das
+  // den Durchlauf angestoßen hat — es kennt den Stand nach dem Verwerfen nicht.
+  // Ohne Nachholen bliebe die verworfene Änderung stehen, als wäre sie gespeichert.
+  let reconcileRequested = false
 
-  const loadQueueFromStorage = () => {
-    const owner = storageOwner.value
-    try {
-      // Ein Altbestand ohne Besitzer nur, wenn seine Listen die dieses
-      // Haushalts sind. `loadItems` liest nach `loadLists` erneut.
-      mutationQueue.value = owner
-        ? readOwnedQueue(localStorage, STORAGE_KEY_QUEUE, owner, (legacy) =>
-            legacyListsBelong(legacy, new Set(lists.value.map((l) => l.list_id))),
-          )
-        : []
-      console.log('📦 Loaded mutation queue from storage:', mutationQueue.value.length)
-    } catch (error) {
-      console.error('Failed to load queue from storage:', error)
-    }
-  }
-
-  // Offline-Queue sofort aus dem localStorage herstellen — ein reiner
-  // Lesevorgang ohne Netzwerk. Dadurch kennt der Sync-Indikator im Header
-  // unsynchronisierte Änderungen auch dann, wenn die Einkaufsansicht in dieser
-  // Sitzung noch nicht geöffnet wurde. Wechselt der Besitzer (Abmelden,
+  // Offline-Warteschlange (lib/mutationQueue): beim Anlegen sofort aus dem
+  // localStorage hergestellt, damit der Sync-Indikator im Header
+  // unsynchronisierte Änderungen auch dann kennt, wenn die Einkaufsansicht in
+  // dieser Sitzung noch nicht geöffnet wurde. Wechselt der Besitzer (Abmelden,
   // anderes Konto, anderer Haushalt), wird die bisherige Warteschlange unter
   // ihrem Besitzer gesichert und die des neuen geladen.
-  watch(
-    storageOwner,
-    (owner, previous) => {
-      if (previous) saveQueueToStorage(previous)
-      loadQueueFromStorage()
+  const queue = createMutationQueue({
+    storageKey: STORAGE_KEY_QUEUE,
+    owner: () => storageOwner.value,
+    syncSourceKey: 'shopping',
+    process: (m) => processMutation(m),
+    onDiscarded: (discarded) => dropDiscardedTempRows(discarded),
+    // Auch nach einem Verwerfen, wenn noch anderes wartet: der optimistische
+    // Stand der verworfenen Änderung bliebe sonst stehen, als wäre sie
+    // gespeichert. Wartende Zeilen behalten dabei ihren lokalen Stand.
+    reconcile: async () => {
+      reconciling = true
+      try {
+        await loadItems()
+        await loadCategories()
+      } finally {
+        reconciling = false
+      }
     },
-    { immediate: true },
-  )
+    // Ein Altbestand ohne Besitzer nur, wenn seine Listen die dieses
+    // Haushalts sind. `loadItems` liest nach `loadLists` erneut.
+    ownsLegacy: (legacy) => legacyListsBelong(legacy, new Set(lists.value.map((l) => l.list_id))),
+    successToast: 'Einkaufsliste synchronisiert',
+    // Der Einkauf versucht es auch, wenn der Browser offline meldet.
+    attemptWhileOffline: true,
+  })
 
   // Auto-save items to cache on change
   watch(items, saveItemsToCache, { deep: true })
-
-  // Auto-save queue to storage on change
-  watch(mutationQueue, () => saveQueueToStorage(), { deep: true })
 
   // ============================================================================
   // Getters (computed)
@@ -257,31 +251,10 @@ export const useShoppingStore = defineStore('shopping', () => {
     ),
   )
 
-  const hasPendingMutations = computed(() => mutationQueue.value.length > 0)
+  const hasPendingMutations = queue.hasPending
   /** Für die Warnung vor dem Abmelden: wie viel noch nicht beim Server ist. */
-  const pendingMutationCount = computed(() => mutationQueue.value.length)
-
-  // Der Sync-Indikator im Header liest über diese Anmeldung mit, ohne die Stores
-  // zu kennen; Packliste und To-do melden sich über `createMutationQueue` an.
-  registerSyncSource('shopping', { hasPending: hasPendingMutations, isSyncing })
-
-  // ============================================================================
-  // Mutation Queue Helpers
-  // ============================================================================
-
-  const addToQueue = (mutation: Omit<PendingMutation, 'queueId' | 'timestamp' | 'retries'>) => {
-    const queueItem: PendingMutation = {
-      ...mutation,
-      queueId: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      timestamp: Date.now(),
-      retries: 0,
-    }
-    mutationQueue.value.push(queueItem)
-    console.log('📝 Added to queue:', queueItem)
-    // Gast: sofort schreiben, auch ohne Netz — scheitert es, wird verworfen
-    // statt gewartet. Was jetzt schon läuft, nimmt die Mutation mit.
-    if (isGuestOwner(storageOwner.value)) void syncMutations()
-  }
+  const pendingMutationCount = computed(() => queue.queue.value.length)
+  const isSyncing = queue.isSyncing
 
   // ============================================================================
   // Offline-Aware Mutations (with Optimistic Updates)
@@ -360,9 +333,9 @@ export const useShoppingStore = defineStore('shopping', () => {
       }
     }
 
-    for (const m of mutationQueue.value) {
+    queue.rewrite((m) => {
       if (m.payload.itemId === tempId) m.payload.itemId = realItem.shopping_item_id
-    }
+    })
   }
 
   // ============================================================================
@@ -393,9 +366,9 @@ export const useShoppingStore = defineStore('shopping', () => {
       categories.value.push({ ...real, name: localRow.name })
     }
 
-    for (const m of mutationQueue.value) {
+    queue.rewrite((m) => {
       if (m.payload.categoryId === tempId) m.payload.categoryId = real.category_id
-    }
+    })
   }
 
   /**
@@ -531,87 +504,6 @@ export const useShoppingStore = defineStore('shopping', () => {
     if (tempItems.size) items.value = items.value.filter((i) => !tempItems.has(i.shopping_item_id))
     if (tempCats.size)
       categories.value = categories.value.filter((c) => !tempCats.has(c.category_id))
-  }
-
-  // Läuft gerade der Neuabgleich nach einem Durchlauf? Dann stößt `loadItems`
-  // keinen weiteren an: der eben fertige hat alles versucht, ein sofortiger
-  // zweiter wiederholte nur dieselben Fehlschläge samt Meldung.
-  let reconciling = false
-  // Trifft der Neuabgleich auf ein laufendes Laden, ist es meist genau das, das
-  // den Durchlauf angestoßen hat — es kennt den Stand nach dem Verwerfen nicht.
-  // Ohne Nachholen bliebe die verworfene Änderung stehen, als wäre sie gespeichert.
-  let reconcileRequested = false
-
-  const syncMutations = async () => {
-    const owner = storageOwner.value
-    if (!owner || isSyncing.value || mutationQueue.value.length === 0) return
-
-    console.log('🔄 Starting sync of', mutationQueue.value.length, 'mutations...')
-    isSyncing.value = true
-
-    const toastStore = useToastStore()
-    let result: QueuePassResult
-    try {
-      result = await runQueuePass({
-        current: () => mutationQueue.value,
-        process: processMutation,
-        remove: (ids) => {
-          // Hat das Abmelden die Anfrage überholt, liegt die Warteschlange
-          // schon gesichert unter dem alten Besitzer — dort streichen.
-          if (storageOwner.value === owner) {
-            mutationQueue.value = mutationQueue.value.filter((m) => !ids.includes(m.queueId))
-            return
-          }
-          try {
-            removeFromOwnedQueue(localStorage, STORAGE_KEY_QUEUE, owner, ids)
-          } catch (error) {
-            console.error('Failed to update stored queue:', error)
-          }
-        },
-        maxRetries: MAX_RETRIES,
-        shouldStop: () => storageOwner.value !== owner,
-        direct: isGuestOwner(owner),
-      })
-    } finally {
-      isSyncing.value = false
-    }
-    if (storageOwner.value !== owner) return
-
-    if (result.serverNotice) {
-      toastStore.showToast('Server antwortet nicht – Änderungen warten', 'info', 4000)
-    }
-    if (result.discarded.length > 0) {
-      console.warn('🗑️ Gave up on mutations:', result.discarded)
-      dropDiscardedTempRows(result.discarded)
-      toastStore.showToast(
-        `${result.discarded.length} Änderung(en) ließen sich nicht speichern und wurden verworfen`,
-        'error',
-        5000,
-      )
-    } else if (result.failed > 0) {
-      console.warn('⚠️ Some mutations failed to sync:', result.failed)
-      toastStore.showToast(
-        `${result.failed} Änderung(en) konnten nicht synchronisiert werden`,
-        'error',
-        3000,
-      )
-    } else if (!result.interrupted && mutationQueue.value.length === 0) {
-      console.log('✅ All mutations synced successfully')
-      toastStore.showToast('Einkaufsliste synchronisiert', 'success', 2000)
-    }
-
-    // Auch nach einem Verwerfen, wenn noch anderes wartet: der optimistische
-    // Stand der verworfenen Änderung bliebe sonst stehen, als wäre sie
-    // gespeichert. Wartende Zeilen behalten dabei ihren lokalen Stand.
-    if (mutationQueue.value.length === 0 || result.discarded.length > 0) {
-      reconciling = true
-      try {
-        await loadItems()
-        await loadCategories()
-      } finally {
-        reconciling = false
-      }
-    }
   }
 
   // ============================================================================
@@ -825,23 +717,20 @@ export const useShoppingStore = defineStore('shopping', () => {
       // and temp rows for not-yet-synced creates are preserved. Prevents a
       // concurrent reload (e.g. from another op's sync) from reverting a toggle
       // that hasn't reached the DB yet. A pending delete keeps the row away.
-      const pendingIds = new Set(
-        mutationQueue.value.map((m) => m.payload.itemId).filter(Boolean) as string[],
-      )
       const merged = keepPendingLocal(
         (data || []) as ShoppingItem[],
         items.value,
-        pendingIds,
+        queue.pendingItemIds(),
         (i) => i.shopping_item_id,
       )
       const tempRows = items.value.filter((i) => i.shopping_item_id.startsWith('temp_'))
       items.value = [...merged, ...tempRows]
       console.log('Loaded shopping items:', items.value.length)
 
-      loadQueueFromStorage()
+      queue.reload()
 
-      if (mutationQueue.value.length > 0 && !reconciling) {
-        await syncMutations()
+      if (queue.queue.value.length > 0 && !reconciling) {
+        await queue.sync()
       }
     } catch (error) {
       console.error('Error loading shopping items:', error)
@@ -898,7 +787,7 @@ export const useShoppingStore = defineStore('shopping', () => {
     const qty = Math.max(1, Math.floor(quantity) || 1)
     const tempItem = createItemOptimistic(name, listId, cat, qty)
 
-    addToQueue({
+    queue.add({
       operation: 'create',
       payload: {
         name: name.trim(),
@@ -910,7 +799,7 @@ export const useShoppingStore = defineStore('shopping', () => {
     })
 
     if (navigator.onLine) {
-      await syncMutations()
+      await queue.sync()
     } else {
       toastStore.showToast('Offline: Wird synchronisiert sobald online', 'info', 3000)
     }
@@ -934,9 +823,9 @@ export const useShoppingStore = defineStore('shopping', () => {
     if (Object.keys(updates).length === 0) return false
 
     updateItemOptimistic(itemId, updates)
-    addToQueue({ operation: 'update', payload: { itemId, updates } })
+    queue.add({ operation: 'update', payload: { itemId, updates } })
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
     return true
   }
 
@@ -952,12 +841,12 @@ export const useShoppingStore = defineStore('shopping', () => {
     const newPriority = !item.is_priority
     updateItemOptimistic(itemId, { is_priority: newPriority })
 
-    addToQueue({
+    queue.add({
       operation: 'update',
       payload: { itemId, updates: { is_priority: newPriority } },
     })
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
 
     return true
   }
@@ -987,7 +876,7 @@ export const useShoppingStore = defineStore('shopping', () => {
       last_purchased_by: authStore.user.id,
     })
 
-    addToQueue({
+    queue.add({
       operation: 'update',
       payload: {
         itemId,
@@ -1000,7 +889,7 @@ export const useShoppingStore = defineStore('shopping', () => {
       },
     })
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
 
     return true
   }
@@ -1008,12 +897,12 @@ export const useShoppingStore = defineStore('shopping', () => {
   const markUnpurchased = async (itemId: string) => {
     updateItemOptimistic(itemId, { purchased: false })
 
-    addToQueue({
+    queue.add({
       operation: 'update',
       payload: { itemId, updates: { purchased: false } },
     })
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
 
     return true
   }
@@ -1038,8 +927,8 @@ export const useShoppingStore = defineStore('shopping', () => {
       last_purchased_by: state.last_purchased_by,
     }
     updateItemOptimistic(itemId, updates)
-    addToQueue({ operation: 'update', payload: { itemId, updates } })
-    if (navigator.onLine) await syncMutations()
+    queue.add({ operation: 'update', payload: { itemId, updates } })
+    if (navigator.onLine) await queue.sync()
     return true
   }
 
@@ -1048,13 +937,13 @@ export const useShoppingStore = defineStore('shopping', () => {
 
     deleteItemOptimistic(itemId)
 
-    addToQueue({
+    queue.add({
       operation: 'delete',
       payload: { itemId },
     })
 
     if (navigator.onLine) {
-      await syncMutations()
+      await queue.sync()
     } else {
       toastStore.showToast('Offline: Wird synchronisiert sobald online', 'info', 3000)
     }
@@ -1078,7 +967,7 @@ export const useShoppingStore = defineStore('shopping', () => {
       last_purchased_by: item.last_purchased_by,
     }
     updateItemOptimistic(restored.shopping_item_id, state)
-    addToQueue({
+    queue.add({
       operation: 'create',
       payload: {
         name: restored.name,
@@ -1088,11 +977,11 @@ export const useShoppingStore = defineStore('shopping', () => {
         tempId: restored.shopping_item_id,
       },
     })
-    addToQueue({
+    queue.add({
       operation: 'update',
       payload: { itemId: restored.shopping_item_id, updates: state },
     })
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
     return restored
   }
 
@@ -1124,7 +1013,7 @@ export const useShoppingStore = defineStore('shopping', () => {
         ...keepPendingLocal(
           (data ?? []) as ShoppingCategory[],
           categories.value,
-          pendingCategoryIds(mutationQueue.value),
+          pendingCategoryIds(queue.queue.value),
           (c) => c.category_id,
         ),
         ...pending,
@@ -1171,7 +1060,7 @@ export const useShoppingStore = defineStore('shopping', () => {
         sort_order: sortOrder,
         created_at: new Date().toISOString(),
       })
-      addToQueue({
+      queue.add({
         operation: 'create',
         payload: { entity: 'category', listId, name: trimmed, sortOrder, tempCategoryId: tempId },
       })
@@ -1185,10 +1074,10 @@ export const useShoppingStore = defineStore('shopping', () => {
 
     for (const itemId of itemIds) {
       updateItemOptimistic(itemId, { category: target })
-      addToQueue({ operation: 'update', payload: { itemId, updates: { category: target } } })
+      queue.add({ operation: 'update', payload: { itemId, updates: { category: target } } })
     }
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
     return target
   }
 
@@ -1215,7 +1104,7 @@ export const useShoppingStore = defineStore('shopping', () => {
     if (row) {
       const idx = categories.value.findIndex((c) => c.category_id === row.category_id)
       if (idx !== -1) categories.value[idx] = { ...categories.value[idx], name: trimmed }
-      addToQueue({
+      queue.add({
         operation: 'update',
         payload: { entity: 'category', categoryId: row.category_id, updates: { name: trimmed } },
       })
@@ -1223,13 +1112,13 @@ export const useShoppingStore = defineStore('shopping', () => {
 
     for (const item of itemsInCategory(oldName)) {
       updateItemOptimistic(item.shopping_item_id, { category: trimmed })
-      addToQueue({
+      queue.add({
         operation: 'update',
         payload: { itemId: item.shopping_item_id, updates: { category: trimmed } },
       })
     }
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
     toastStore.showToast('Kategorie umbenannt', 'success', 2000)
   }
 
@@ -1249,7 +1138,7 @@ export const useShoppingStore = defineStore('shopping', () => {
     const row = findCategoryRow(category)
     if (row) {
       categories.value = categories.value.filter((c) => c.category_id !== row.category_id)
-      addToQueue({
+      queue.add({
         operation: 'delete',
         payload: { entity: 'category', categoryId: row.category_id },
       })
@@ -1258,17 +1147,17 @@ export const useShoppingStore = defineStore('shopping', () => {
     for (const item of itemsInCategory(category)) {
       if (options.withItems && !item.purchased) {
         deleteItemOptimistic(item.shopping_item_id)
-        addToQueue({ operation: 'delete', payload: { itemId: item.shopping_item_id } })
+        queue.add({ operation: 'delete', payload: { itemId: item.shopping_item_id } })
       } else {
         updateItemOptimistic(item.shopping_item_id, { category: null })
-        addToQueue({
+        queue.add({
           operation: 'update',
           payload: { itemId: item.shopping_item_id, updates: { category: null } },
         })
       }
     }
 
-    if (navigator.onLine) await syncMutations()
+    if (navigator.onLine) await queue.sync()
     if (!options.quiet) toastStore.showToast('Kategorie gelöscht', 'success', 2000)
   }
 
@@ -1369,7 +1258,7 @@ export const useShoppingStore = defineStore('shopping', () => {
             // Wartet für die Zeile noch eine eigene Mutation, ist das Echo älter
             // als der lokale Stand (schnell „gekauft" und wieder „zurück"). Den
             // Serverstand holt der Neuabgleich, sobald die Warteschlange leer ist.
-            if (mutationQueue.value.some((m) => m.payload.itemId === updatedItem.shopping_item_id))
+            if (queue.queue.value.some((m) => m.payload.itemId === updatedItem.shopping_item_id))
               return
             const index = items.value.findIndex(
               (i) => i.shopping_item_id === updatedItem.shopping_item_id,
@@ -1515,6 +1404,6 @@ export const useShoppingStore = defineStore('shopping', () => {
     suggestCategoryFor,
     subscribeToItems,
     unsubscribeFromItems,
-    syncMutations,
+    syncMutations: queue.sync,
   }
 })
