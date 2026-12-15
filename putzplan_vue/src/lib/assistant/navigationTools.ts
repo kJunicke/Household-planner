@@ -4,6 +4,7 @@
  * etwas ablehnt, das man von Hand tut (Ausgleich, Einstellungen, Freigaben).
  */
 import type { AppPage } from '@/lib/appNavigation'
+import { error } from './toolKit'
 import type { AssistantTool, ToolOutcome } from './tools'
 
 /** Die Seiten, wie Claude sie wählt, mit Ziel und Anzeigename. */
@@ -28,10 +29,10 @@ const PAGES: Record<string, { label: string; page: (id?: string) => AppPage | nu
 function goTo(goToPage: (page: AppPage) => void, input: Record<string, unknown>): ToolOutcome {
   const name = String(input.page ?? '')
   const target = PAGES[name]
-  if (!target) return { result: `Unbekannte Seite ${name}`, isError: true }
+  if (!target) return error(`Unbekannte Seite ${name}`)
   const id = typeof input.id === 'string' && input.id ? input.id : undefined
   const page = target.page(id)
-  if (!page) return { result: `Für ${name} fehlt die id`, isError: true }
+  if (!page) return error(`Für ${name} fehlt die id`)
   goToPage(page)
   return { result: `Die App zeigt jetzt ${target.label}.`, summary: `→ ${target.label}` }
 }

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ListToolStores } from './listTools'
 import { type ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 import { createChangeTrail } from './changeTrail'
 
 type Item = ShoppingToolStore['items'][number]
@@ -113,16 +109,7 @@ const executeShoppingTool = (
   store: ShoppingToolStore,
   name: string,
   input: Record<string, unknown>,
-) =>
-  assistantTools({
-    shopping: store,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+) => testRegistry({ shopping: store }).execute(name, input)
 
 describe('add_shopping_items', () => {
   it('puts a new item on the list and tells Claude and the user', async () => {
@@ -429,6 +416,10 @@ describe('delete_shopping_items', () => {
   it('deletes nothing itself but lays a card naming the item and its list', async () => {
     const store = fakeStore([sugar])
     const outcome = await executeShoppingTool(store, 'delete_shopping_items', { item_ids: ['z1'] })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('2× Zucker (Einkauf)')
     expect(store.items.map((i) => i.name)).toEqual(['Zucker'])
     expect(outcome.changes).toBeUndefined()

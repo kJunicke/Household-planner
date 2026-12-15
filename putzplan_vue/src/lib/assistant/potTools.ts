@@ -27,7 +27,8 @@ import type { useHouseholdStore } from '@/stores/householdStore'
 import type { usePotStore } from '@/stores/potStore'
 import { POT_NAME_MAX_LENGTH } from '@/lib/limits'
 import { hasGuestLink, type GuestLinkStore } from './guestLinks'
-import { changedInPot, error, POT_ID, potPage } from './potToolShared'
+import { POT_ID, potPage } from './potToolShared'
+import { askToDelete, error, oneChange } from './toolKit'
 import type { AssistantTool, Change, ToolOutcome } from './tools'
 
 /** Die Teile der Stores, die die Werkzeuge brauchen; hereingereicht, damit Tests sie fälschen können. */
@@ -52,7 +53,7 @@ export interface PotToolStores {
 
 /** Ein Ergebnis aus genau einer rücknehmbaren Änderung am Topf `potId`; die App führt zu ihm. */
 const changedPot = (potId: string, result: string, change: Change) =>
-  changedInPot(result, change, { id: potId, page: potPage(potId) })
+  oneChange(result, change, { id: potId, page: potPage(potId) })
 
 type Pot = PotToolStores['pots']['pots'][number]
 
@@ -214,32 +215,29 @@ async function deletePot(
       (p) => p.kind === 'event' && !p.closed_at && p.created_at > pot.created_at,
     )
   const what = `Topf „${name}“ (leer)`
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `${what}${movesUp ? '; Rückgängig holt ihn als neuesten Topf oben zurück' : ''}`,
-      confirm: async () => {
-        if (!stores.pots.deletePot(pot.pot_id)) {
-          return { ...error('Löschen fehlgeschlagen'), summary: `✗ nicht gelöscht: ${what}` }
-        }
-        const summary = `✓ gelöscht: ${what}`
-        let backAs: string | null = null
-        const undo = async () => {
-          backAs = await stores.pots.createEventPot({ name, memberIds, guestNames })
-          if (!backAs) return false
-          return closedAt ? stores.pots.setPotClosed(backAs, true, closedAt) : true
-        }
-        const undone = () =>
-          `Topf „${name}“ ist wieder da, mit neuer ID ${backAs}; die alte ID ${pot.pot_id} gilt nicht mehr`
-        return {
-          result: `Gelöscht: ${what}.`,
-          summary,
-          undo,
-          changes: [{ summary, undo, undone }],
-        }
-      },
+  return askToDelete(
+    `${what}${movesUp ? '; Rückgängig holt ihn als neuesten Topf oben zurück' : ''}`,
+    async () => {
+      if (!stores.pots.deletePot(pot.pot_id)) {
+        return { ...error('Löschen fehlgeschlagen'), summary: `✗ nicht gelöscht: ${what}` }
+      }
+      const summary = `✓ gelöscht: ${what}`
+      let backAs: string | null = null
+      const undo = async () => {
+        backAs = await stores.pots.createEventPot({ name, memberIds, guestNames })
+        if (!backAs) return false
+        return closedAt ? stores.pots.setPotClosed(backAs, true, closedAt) : true
+      }
+      const undone = () =>
+        `Topf „${name}“ ist wieder da, mit neuer ID ${backAs}; die alte ID ${pot.pot_id} gilt nicht mehr`
+      return {
+        result: `Gelöscht: ${what}.`,
+        summary,
+        undo,
+        changes: [{ summary, undo, undone }],
+      }
     },
-  }
+  )
 }
 
 export const potTools = (stores: PotToolStores): AssistantTool[] => [

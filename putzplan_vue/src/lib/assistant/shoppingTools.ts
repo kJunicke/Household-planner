@@ -16,6 +16,7 @@ import {
   type ChangedEntry,
   type ToolOutcome,
 } from './tools'
+import { askToDelete, error, idList } from './toolKit'
 
 /**
  * Der Teil des shoppingStore, den die Werkzeuge brauchen. Hereingereicht statt
@@ -77,7 +78,7 @@ async function addShoppingItems(
 ): Promise<ToolOutcome> {
   const listId = String(input.list_id ?? '')
   const list = store.lists.find((l) => l.list_id === listId)
-  if (!list) return { result: `Unbekannte list_id ${listId}`, isError: true }
+  if (!list) return error(`Unbekannte list_id ${listId}`)
   const page = { area: 'shopping', listId } as const
 
   const wanted = Array.isArray(input.items) ? input.items : []
@@ -146,10 +147,9 @@ async function addShoppingItems(
 
   const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
   if (done.length === 0) {
-    if (failed.length === 0) return { result: 'Keine Artikel angegeben', isError: true }
+    if (failed.length === 0) return error('Keine Artikel angegeben')
     return {
-      result: `Nichts hinzugefügt.${notDone}`,
-      isError: true,
+      ...error(`Nichts hinzugefügt.${notDone}`),
       summary: `✗ nicht hinzugefügt: ${failed.join(', ')}`,
     }
   }
@@ -164,7 +164,7 @@ async function markShoppingItemsPurchased(
   store: ShoppingToolStore,
   input: Record<string, unknown>,
 ): Promise<ToolOutcome> {
-  const ids = Array.isArray(input.item_ids) ? (input.item_ids as unknown[]).map(String) : []
+  const ids = idList(input.item_ids)
   const names: string[] = []
   const unknown: string[] = []
   const failed: string[] = []
@@ -195,8 +195,7 @@ async function markShoppingItemsPurchased(
     (failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : '')
   if (names.length === 0) {
     return {
-      result: `Nichts abgehakt.${missing}`,
-      isError: true,
+      ...error(`Nichts abgehakt.${missing}`),
       ...(failed.length ? { summary: `✗ nicht abgehakt: ${failed.join(', ')}` } : {}),
     }
   }
@@ -306,8 +305,7 @@ async function updateShoppingItems(
   const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
   if (done.length === 0) {
     return {
-      result: `Nichts geändert.${unknownNote}${notDone}`,
-      isError: true,
+      ...error(`Nichts geändert.${unknownNote}${notDone}`),
       ...(failed.length ? { summary: `✗ nicht geändert: ${failed.join(', ')}` } : {}),
     }
   }
@@ -324,7 +322,7 @@ const MAX_BOUGHT_SHOWN = 30
 function readShoppingList(store: ShoppingToolStore, input: Record<string, unknown>): ToolOutcome {
   const listId = String(input.list_id ?? '')
   const list = store.lists.find((l) => l.list_id === listId)
-  if (!list) return { result: `Unbekannte list_id ${listId}`, isError: true }
+  if (!list) return error(`Unbekannte list_id ${listId}`)
   const onList = store.items.filter((i) => i.list_id === listId)
   const line = (i: (typeof onList)[number]) =>
     `- ${i.name} ×${i.quantity} (id ${i.shopping_item_id})`
@@ -373,50 +371,43 @@ function deleteShoppingItems(
   store: ShoppingToolStore,
   input: Record<string, unknown>,
 ): ToolOutcome {
-  const ids = Array.isArray(input.item_ids) ? (input.item_ids as unknown[]).map(String) : []
+  const ids = idList(input.item_ids)
   const unknown = ids.filter((id) => !store.items.some((i) => i.shopping_item_id === id))
-  if (unknown.length) return { result: `Unbekannte item_ids: ${unknown.join(', ')}`, isError: true }
+  if (unknown.length) return error(`Unbekannte item_ids: ${unknown.join(', ')}`)
   // Der Stand von jetzt: das, was die Karte nennt, ist das, was gelöscht und zurückgeholt wird.
   const items = ids
     .map((id) => store.items.find((i) => i.shopping_item_id === id)!)
     .map((item) => ({ ...item }))
-  if (items.length === 0) return { result: 'Keine Artikel angegeben', isError: true }
+  if (items.length === 0) return error('Keine Artikel angegeben')
 
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: describeItems(store, items),
-      confirm: async () => {
-        const deleted: ShoppingItem[] = []
-        const failed: string[] = []
-        for (const item of items) {
-          if (await store.deleteItem(item.shopping_item_id)) deleted.push(item)
-          else failed.push(item.name)
-        }
-        const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
-        if (deleted.length === 0) {
-          return {
-            result: `Nichts gelöscht.${notDone}`,
-            isError: true,
-            summary: `✗ nicht gelöscht: ${failed.join(', ')}`,
-          }
-        }
-        const changes: Change[] = deleted.map((item) => ({
-          summary: `✓ gelöscht: ${describeItems(store, [item])}`,
-          undo: async () => !!(await store.restoreItem(item)),
-          undone: () =>
-            `${describeItems(store, [item])} ist wieder da, mit neuer ID; ` +
-            `die alte ID ${item.shopping_item_id} gilt nicht mehr`,
-        }))
-        return {
-          result: `Gelöscht: ${describeItems(store, deleted)}.${notDone}`,
-          summary: `✓ gelöscht: ${describeItems(store, deleted)}`,
-          undo: undoAll(changes.map((c) => c.undo)),
-          changes,
-        }
-      },
-    },
-  }
+  return askToDelete(describeItems(store, items), async () => {
+    const deleted: ShoppingItem[] = []
+    const failed: string[] = []
+    for (const item of items) {
+      if (await store.deleteItem(item.shopping_item_id)) deleted.push(item)
+      else failed.push(item.name)
+    }
+    const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
+    if (deleted.length === 0) {
+      return {
+        ...error(`Nichts gelöscht.${notDone}`),
+        summary: `✗ nicht gelöscht: ${failed.join(', ')}`,
+      }
+    }
+    const changes: Change[] = deleted.map((item) => ({
+      summary: `✓ gelöscht: ${describeItems(store, [item])}`,
+      undo: async () => !!(await store.restoreItem(item)),
+      undone: () =>
+        `${describeItems(store, [item])} ist wieder da, mit neuer ID; ` +
+        `die alte ID ${item.shopping_item_id} gilt nicht mehr`,
+    }))
+    return {
+      result: `Gelöscht: ${describeItems(store, deleted)}.${notDone}`,
+      summary: `✓ gelöscht: ${describeItems(store, deleted)}`,
+      undo: undoAll(changes.map((c) => c.undo)),
+      changes,
+    }
+  })
 }
 
 export const shoppingTools = (store: ShoppingToolStore): AssistantTool[] => [

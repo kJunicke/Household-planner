@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { BringList, BringParticipant, BringShare, BringThing } from '@/types/Bring'
 import { withCount } from '@/lib/bringRules'
-import type { ListToolStores } from './listTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { TaskToolStores } from './taskTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 /**
  * Zwei Mitbringlisten: „Grillen“ mit Salat (3 gebraucht, Sam bringt 1) und
@@ -135,19 +131,8 @@ function setup({ fail = false, failShare = false, guestLink = false } = {}) {
     },
   }
   const empty = { lists: [], items: [], categories: [], loadLists() {}, loadCategories() {} }
-  const registry = assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {
-      shopping: empty,
-      packing: empty,
-      todo: empty,
-      bring,
-      guestLinks,
-    } as unknown as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
+  const registry = testRegistry({
+    lists: { shopping: empty, packing: empty, todo: empty, bring, guestLinks },
   })
   /** Wer wie viel von einer Sache mitbringt. */
   const brings = (thingId: string) =>
@@ -412,6 +397,10 @@ describe('delete_bring_things', () => {
   it('deletes only after the card, which names who else signed up, and brings all of it back', async () => {
     const { db, find, brings, run } = setup()
     const outcome = await run('delete_bring_things', { thing_ids: ['salat', 'wasser'] })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Salat (zugesagt von Sam), Wasser (Grillen)')
     expect(db.things).toHaveLength(2)
 
@@ -495,6 +484,10 @@ describe('whole bring lists', () => {
   it('are deleted only after the card, which names what an undo does not bring back', async () => {
     const { db, brings, run } = setup({ guestLink: true })
     const outcome = await run('delete_bring_list', { list_id: 'g' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe(
       'Mitbringliste „Grillen“ mit 2 Sachen; mit Rückgängig kommt nicht zurück, was Gäste ' +
         'zugesagt haben (Sam); ihr Gastlink endet und kommt mit Rückgängig nicht zurück',

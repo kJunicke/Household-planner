@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Pot, PotExpense, PotParticipant, PotRepayment } from '@/types/Pot'
 import { expenseShares, potBalances, wholeGroupCarriers, type ExpenseSplit } from '@/lib/potLedger'
 import { currentParticipants, wholeGroup } from '@/lib/potRules'
-import type { ExpenseToolStores } from './expenseTools'
-import type { ListToolStores } from './listTools'
-import type { NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 /** Wednesday, 25 November 2026, noon: the "today" of every test here. */
 const TODAY = new Date(2026, 10, 25, 12)
@@ -254,15 +249,7 @@ function fakePots(
 type FakePots = ReturnType<typeof fakePots>
 
 const execute = (store: FakePots, name: string, input: Record<string, unknown>) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: { pots: store, today: () => TODAY } as unknown as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+  testRegistry({ expenses: { pots: store, today: () => TODAY } }).execute(name, input)
 
 const URLAUB = { area: 'pot', potId: 'urlaub' } as const
 
@@ -601,6 +588,10 @@ describe('delete_expense', () => {
   it('deletes nothing itself but lays the card before the user, naming the expense', async () => {
     const s = store()
     const outcome = await execute(s, 'delete_expense', { expense_id: 'e1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe(
       'Ausgabe „Pizza“ (34,00 €, bezahlt von Kilian) im Topf Urlaub',
     )
@@ -707,6 +698,10 @@ describe('update_repayment and delete_repayment', () => {
   it('deletes after the card, and taking it back brings the same repayment back', async () => {
     const s = store()
     const before = { ...s.repayments[0]! }
+    expect(await execute(s, 'delete_repayment', { repayment_id: 'r1' })).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     const card = (await execute(s, 'delete_repayment', { repayment_id: 'r1' })).deleteCard!
     expect(card.what).toBe('Rückzahlung Anna an Kilian (50,00 €) im Topf Urlaub')
     const outcome = await card.confirm()

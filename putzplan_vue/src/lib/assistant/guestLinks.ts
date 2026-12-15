@@ -18,3 +18,13 @@ export async function hasGuestLink(store: GuestLinkStore, targetId: string): Pro
   await store.load()
   return store.shares.some((s) => s.target_id === targetId)
 }
+
+/**
+ * Was ein Rückgängig nach dem Löschen einer Liste nicht zurückbringt, für die
+ * Karte: den Gastlink löscht die Datenbank mit der Liste, ein neuer hätte ein
+ * neues Geheimnis, und der Gast stünde ohne Zugang da.
+ */
+export const guestLinkLoss = async (stores: { guestLinks: GuestLinkStore }, listId: string) =>
+  (await hasGuestLink(stores.guestLinks, listId))
+    ? '; ihr Gastlink endet und kommt mit Rückgängig nicht zurück'
+    : ''

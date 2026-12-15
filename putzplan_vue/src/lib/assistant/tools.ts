@@ -13,7 +13,9 @@ import type { AppPage } from '@/lib/appNavigation'
 import { guideTools } from './appGuide'
 import { bringTools } from './bringTools'
 import { expenseTools, type ExpenseToolStores } from './expenseTools'
+import { checklistCategoryTools } from './checklistCategoryTools'
 import { checklistTools, type ListToolStores } from './listTools'
+import { listManagementTools } from './listManagementTools'
 import { navigationTools } from './navigationTools'
 import { notesTools, type NotesToolStore } from './notesTools'
 import { potTools, type PotToolStores } from './potTools'
@@ -123,6 +125,8 @@ export function assistantTools(deps: ToolDeps): ToolRegistry {
   const tools = [
     ...shoppingTools(deps.shopping),
     ...checklistTools(deps.lists),
+    ...listManagementTools(deps.lists),
+    ...checklistCategoryTools(deps.lists),
     ...bringTools(deps.lists),
     ...notesTools(deps.notes, deps.currentUserId),
     ...taskTools(deps.tasks),

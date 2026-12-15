@@ -21,7 +21,8 @@ import { formatCents, splitValidity, suggestTransfers, type ExpenseSplit } from 
 import { parsePotAmount, potTitle } from '@/lib/potRules'
 import { parseEuroCents } from '@/lib/settlementAmount'
 import { toIsoDate } from '@/lib/taskSchedule'
-import { changedInPot, error, POT_ID, potPage } from './potToolShared'
+import { POT_ID, potPage } from './potToolShared'
+import { askToDelete, error, idList, oneChange, QUIET } from './toolKit'
 import type { AssistantTool, ToolOutcome } from './tools'
 
 /**
@@ -59,8 +60,6 @@ type Store = ExpenseToolStores['pots']
 
 /** So viele Einträge nennt `read_pot`, neueste zuerst. */
 const ENTRIES_MAX = 40
-
-const QUIET = { quiet: true }
 
 const isError = (value: unknown): value is ToolOutcome =>
   typeof value === 'object' && value !== null && 'isError' in value
@@ -272,7 +271,7 @@ function splitOf(
   let split: ExpenseSplit
   switch (input.kind) {
     case 'equal': {
-      const ids = Array.isArray(input.participant_ids) ? input.participant_ids.map(String) : []
+      const ids = idList(input.participant_ids)
       const unknown = unknownIds(ids)
       if (unknown.length) return unknownError(unknown)
       // In Topf-Reihenfolge wie das Formular; ohne Auswahl gleich auf alle.
@@ -412,7 +411,7 @@ async function addExpense(
     return { ...error('Ausgabe nicht eingetragen.'), summary: `✗ nicht eingetragen: ${line}` }
   }
   const added = store.expensesOf(pot.pot_id).find((e) => e.expense_id === id)
-  return changedInPot(
+  return oneChange(
     `Ausgabe eingetragen (id ${id}) im Topf ${potTitle(pot)}: ` +
       (added ? expenseLine(store, added) : line) +
       '.' +
@@ -494,7 +493,7 @@ async function updateExpense(store: Store, input: Record<string, unknown>): Prom
   }
   const changed = store.expensesOf(pot.pot_id).find((e) => e.expense_id === id)
   const line = `${before.description} → ${what.join(', ')}`
-  return changedInPot(
+  return oneChange(
     `Geändert: ${changed ? expenseLine(store, changed) : line}.${balancesNow(store, pot.pot_id)}`,
     {
       summary: `✓ geändert: ${line}`,
@@ -510,28 +509,24 @@ function deleteExpense(store: Store, input: Record<string, unknown>): ToolOutcom
   const row = { ...found, split_values: { ...found.split_values } }
   const potName = potTitle(potOf(store, row.pot_id))
   const amount = formatCents(row.amount_cents)
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what:
-        `Ausgabe „${row.description}“ (${amount}, bezahlt von ` +
-        `${store.participantName(row.payer_participant_id)}) im Topf ${potName}`,
-      confirm: async () => {
-        if (!(await settled(store.deleteExpense(row.expense_id, QUIET)))) {
-          return { ...error('Nichts gelöscht.'), summary: `✗ nicht gelöscht: ${row.description}` }
-        }
-        return changedInPot(
-          `Ausgabe gelöscht (id ${row.expense_id}).`,
-          {
-            summary: `✓ Ausgabe gelöscht: ${row.description} ${amount} (${potName})`,
-            undo: () => settled(store.restoreExpense(row)),
-          },
-          // Die App geht in den Topf; die Ausgabe leuchtet auf, wenn Rückgängig sie zurückholt.
-          { id: row.expense_id, page: potPage(row.pot_id), removed: true },
-        )
-      },
+  return askToDelete(
+    `Ausgabe „${row.description}“ (${amount}, bezahlt von ` +
+      `${store.participantName(row.payer_participant_id)}) im Topf ${potName}`,
+    async () => {
+      if (!(await settled(store.deleteExpense(row.expense_id, QUIET)))) {
+        return { ...error('Nichts gelöscht.'), summary: `✗ nicht gelöscht: ${row.description}` }
+      }
+      return oneChange(
+        `Ausgabe gelöscht (id ${row.expense_id}).`,
+        {
+          summary: `✓ Ausgabe gelöscht: ${row.description} ${amount} (${potName})`,
+          undo: () => settled(store.restoreExpense(row)),
+        },
+        // Die App geht in den Topf; die Ausgabe leuchtet auf, wenn Rückgängig sie zurückholt.
+        { id: row.expense_id, page: potPage(row.pot_id), removed: true },
+      )
     },
-  }
+  )
 }
 
 // ---------------------------------------------------------------
@@ -573,7 +568,7 @@ async function addRepayment(
   if (!id || !(await settled(write))) {
     return { ...error('Rückzahlung nicht eingetragen.'), summary: `✗ nicht eingetragen: ${line}` }
   }
-  return changedInPot(
+  return oneChange(
     `Rückzahlung eingetragen (id ${id}) im Topf ${potTitle(pot)}: ${line}.` +
       balancesNow(store, pot.pot_id),
     {
@@ -647,7 +642,7 @@ async function updateRepayment(store: Store, input: Record<string, unknown>): Pr
     return { ...error('Nicht geändert'), summary: `✗ nicht geändert: ${name}` }
   }
   const line = `${name} → ${what.join(', ')}`
-  return changedInPot(
+  return oneChange(
     `Geändert: ${line}.${balancesNow(store, pot.pot_id)}`,
     {
       summary: `✓ geändert: ${line}`,
@@ -664,25 +659,19 @@ function deleteRepayment(store: Store, input: Record<string, unknown>): ToolOutc
   const potName = potTitle(potOf(store, row.pot_id))
   const who = fromTo(store, row.from_participant_id, row.to_participant_id)
   const amount = formatCents(row.amount_cents)
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: `Rückzahlung ${who} (${amount}) im Topf ${potName}`,
-      confirm: async () => {
-        if (!(await settled(store.deleteRepayment(row.repayment_id, QUIET)))) {
-          return { ...error('Nichts gelöscht.'), summary: `✗ nicht gelöscht: Rückzahlung ${who}` }
-        }
-        return changedInPot(
-          `Rückzahlung gelöscht (id ${row.repayment_id}).`,
-          {
-            summary: `✓ Rückzahlung gelöscht: ${who} ${amount} (${potName})`,
-            undo: () => settled(store.restoreRepayment(row)),
-          },
-          { id: row.repayment_id, page: potPage(row.pot_id), removed: true },
-        )
+  return askToDelete(`Rückzahlung ${who} (${amount}) im Topf ${potName}`, async () => {
+    if (!(await settled(store.deleteRepayment(row.repayment_id, QUIET)))) {
+      return { ...error('Nichts gelöscht.'), summary: `✗ nicht gelöscht: Rückzahlung ${who}` }
+    }
+    return oneChange(
+      `Rückzahlung gelöscht (id ${row.repayment_id}).`,
+      {
+        summary: `✓ Rückzahlung gelöscht: ${who} ${amount} (${potName})`,
+        undo: () => settled(store.restoreRepayment(row)),
       },
-    },
-  }
+      { id: row.repayment_id, page: potPage(row.pot_id), removed: true },
+    )
+  })
 }
 
 // ---------------------------------------------------------------
