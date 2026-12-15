@@ -29,6 +29,7 @@ import { useOverlayHistoryEntry } from '@/composables/useOverlayHistoryEntry'
 import { searchWall } from '@/lib/taskSearch'
 import { flashedTaskIds } from '@/lib/assistant/followApp'
 import { useFlash } from '@/lib/assistant/flash'
+import { flipKeyframes } from '@/lib/flipKeyframes'
 import { dropScrap, tornScrapState } from '@/composables/useTornScrap'
 import {
   layoutWall,
@@ -442,7 +443,6 @@ const animateMoves = (
 ) => {
   moved.forEach(({ el, id, dx, dy, z }, index) => {
     const rot = rotationOf(id)
-    const lift = `translate(${dx * 0.6}px, ${dy * 0.6 - 8}px) rotate(${rot * 0.25}deg) scale(1.07)`
     // Während des Flugs über die ruhenden Zettel gehoben (600), aber NICHT nach
     // Laufnummer sortiert: `z` ist der Stapelwert aus `layoutWall`, damit „der linke
     // Zettel liegt oben" auch WÄHREND der Bewegung gilt. `600 + z` bleibt sicher
@@ -451,37 +451,12 @@ const animateMoves = (
     // Die Verzögerung (`delay`) hängt an `index` — sie sagt, WANN ein Zettel
     // losfliegt, nicht wer oben liegt.
     el.style.zIndex = String(600 + z)
-    const animation = el.animate(
-      [
-        {
-          transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg) scale(1)`,
-          boxShadow: 'var(--pw-shadow)',
-          offset: 0,
-        },
-        { transform: lift, boxShadow: 'var(--pw-shadow-lift)', offset: 0.3 },
-        {
-          transform: `translate(0, 0) rotate(${rot * 0.6}deg) scale(1.035)`,
-          boxShadow: 'var(--pw-shadow-lift)',
-          offset: 0.74,
-        },
-        {
-          transform: `translate(0, 0) rotate(${rot + 1.4}deg) scale(.985)`,
-          boxShadow: 'var(--pw-shadow)',
-          offset: 0.88,
-        },
-        {
-          transform: `translate(0, 0) rotate(${rot}deg) scale(1)`,
-          boxShadow: 'var(--pw-shadow)',
-          offset: 1,
-        },
-      ],
-      {
-        duration: 430 + Math.min(160, Math.hypot(dx, dy)),
-        delay: Math.min(120, index * 7),
-        easing: 'cubic-bezier(.28,.9,.32,1)',
-        fill: 'backwards',
-      },
-    )
+    const animation = el.animate(flipKeyframes(dx, dy, rot), {
+      duration: 430 + Math.min(160, Math.hypot(dx, dy)),
+      delay: Math.min(120, index * 7),
+      easing: 'cubic-bezier(.28,.9,.32,1)',
+      fill: 'backwards',
+    })
     animation.onfinish = () => {
       el.style.zIndex = String(z)
     }

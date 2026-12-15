@@ -41,13 +41,25 @@ import type { SubtaskEdit, Task } from '@/types/Task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { stampStackOf } from '@/lib/stampStack'
+import { stampTitle as stampTitleOf } from '@/lib/stampLabels'
 import { kindOfTaskType, rotationOf, subtaskColumns } from '@/lib/wallLayout'
 import { useTearGesture } from '@/composables/useTearGesture'
 import { useDirectionPress, type PressDirection } from '@/composables/useDirectionPress'
 import { flyPoints } from '@/lib/pointsFlight'
+import { MINI_TEAR_TILT, noteTearTransform, tearTransform } from '@/lib/tearTransform'
+import {
+  LOOSE_DEAD_DIRECTIONS,
+  noteDirectionAction,
+  subtaskDeadDirections as subtaskDeadDirectionsOf,
+  subtaskDirectionAction,
+} from '@/lib/noteDirections'
 import { offerScrap } from '@/composables/useTornScrap'
 import WallDirectionMenu from './WallDirectionMenu.vue'
-import { stickerStage } from '@/lib/pointSticker'
+import {
+  pointsLabel as pointsLabelOf,
+  pointsShapeClass as pointsShapeClassOf,
+  pointsTitle as pointsTitleOf,
+} from '@/lib/pointsBadge'
 import ProjectWorkModal from './ProjectWorkModal.vue'
 import TaskCompletionModal from './TaskCompletionModal.vue'
 import TaskEditModal from './TaskEditModal.vue'
@@ -181,65 +193,17 @@ const displayPoints = computed(() =>
 )
 
 /**
- * Was im Sticker STEHT. **Nur das Projekt-Abzeichen klemmt bei `999+`:** vier
- * Stellen sprengen die 34 px. Die Klemme gilt nur der ANZEIGE — die Stufe rechnet
- * mit `displayPoints` (siehe `badgeStage`), sonst fiele 1500 auf die Stufe von 999.
+ * Text, Form und Tooltip des Stickers (→ `lib/pointsBadge`): Wort statt Zahl,
+ * wenn unbewertet; am Projekt das Abzeichen mit Klemme bei `999+`.
  */
-const pointsLabel = computed(() => {
-  // Das Wort, nicht „?“ mit Tooltip: am Telefon gibt es kein Hover. Das weiche
-  // Trennzeichen bricht es in den 34 px zu „unbe-“ / „wertet“ (→ `.points--unrated`).
-  if (unrated.value) return 'unbe\u00ADwertet'
-  return isProject.value && displayPoints.value > 999 ? '999+' : String(displayPoints.value)
-})
-
-/**
- * Stufe des Projekt-Abzeichens: 1–5 über den Bändern 0–9, 10–24, 25–49,
- * 50–99, ab 100 (gesetzt, nicht gemessen).
- *
- * **Bewusst eigene Klassen (`points--b1…b5`) statt `points--s0…s6`:** die
- * Sticker-Stufen sind die PUNKTZAHL einer Aufgabe (→ `stickerStage`); ein
- * Projekt mit 21 Punkten bekäme die Sonne und läse sich wie eine Aufgabe, die
- * einmal 21 Punkte bringt, statt „Stufe 2".
- */
-const badgeStage = computed(() => {
-  const p = displayPoints.value
-  if (p >= 100) return 5
-  if (p >= 50) return 4
-  if (p >= 25) return 3
-  if (p >= 10) return 2
-  return 1
-})
-
-/**
- * Projekte bekommen das Abzeichen (Grundform, Stufe, Passung), alle anderen den
- * Punkte-Sticker. `points--fitN` setzt die Schriftgröße nach der Stellenzahl,
- * sonst liefe dreistellig über die Innenfläche. Die Fläche bleibt bei allen
- * Stufen 34 × 34 px — anders als der Sticker, der bei `points--s5` wächst.
- */
-const pointsShapeClass = computed(() => {
-  if (unrated.value) return 'points--unrated'
-  if (!isProject.value) {
-    const sticker = `points--s${stickerStage(Math.max(0, displayPoints.value))}`
-    // Dreistellig liefe über die Innenfläche; ein- und zweistellig trägt die Stufe die Größe.
-    return pointsLabel.value.length >= 3 ? [sticker, 'points--fit3'] : sticker
-  }
-  return [
-    'points--badge',
-    `points--b${badgeStage.value}`,
-    `points--fit${Math.min(4, pointsLabel.value.length)}`,
-  ]
-})
-
-/**
- * Nur dort gesetzt, wo die Klemme etwas verschweigt — sonst wiederholte der
- * Titel nur die sichtbare Zahl.
- */
-const pointsTitle = computed(() => {
-  if (unrated.value) return 'unbewertet — beim Erledigen bewerten'
-  return isProject.value && displayPoints.value > 999
-    ? `Bisher verschlungene Punkte: ${displayPoints.value}`
-    : undefined
-})
+const badgeInput = computed(() => ({
+  unrated: unrated.value,
+  isProject: isProject.value,
+  displayPoints: displayPoints.value,
+}))
+const pointsLabel = computed(() => pointsLabelOf(badgeInput.value))
+const pointsShapeClass = computed(() => pointsShapeClassOf(badgeInput.value))
+const pointsTitle = computed(() => pointsTitleOf(badgeInput.value))
 
 /**
  * Startpunkt des Punkteflugs: die Mitte des Griffs in Fensterkoordinaten. Das
@@ -510,9 +474,8 @@ watch(isNoteTearing, (active) => {
  */
 const miniStyle = (subtaskId: string): Record<string, string> | undefined => {
   if (tearActiveId.value !== subtaskId) return undefined
-  const pull = tearPull.value
   return {
-    transform: `translate(${(pull * 0.1).toFixed(1)}px, ${pull.toFixed(1)}px) rotate(${Math.min(9, pull * 0.11).toFixed(2)}deg)`,
+    transform: tearTransform(tearPull.value, MINI_TEAR_TILT),
     zIndex: '3',
     boxShadow: '4px 6px 0 rgba(36, 31, 26, 0.34)',
   }
@@ -568,46 +531,26 @@ const isPressControl = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('.ear, .mini-ear') !== null
 
 /**
- * Die Belegung ist in `WallDirectionMenu` beschriftet und hier ausgeführt —
- * beide Listen müssen dieselbe Aussage machen. Drei Richtungen öffnen die
- * Dialoge vom Bearbeiten-Knopf; nur „unten" handelt sofort, weil es der
- * Schnellweg ist, den die Beschriftung lehren soll.
- *
- * **Projekte** haben keinen Kranz, also auch keine Beschriftung: „unten" öffnet
- * das Arbeitsfenster, die anderen drei tun **nichts** — eine Aktion ohne
- * Beschriftung wäre eine unsichtbare.
+ * Führt aus, was `noteDirectionAction` der Richtung zuordnet; die Belegung und
+ * ihre Begründung (Projekte, lose Zettel, unbewertet) stehen dort. Die
+ * Beschriftung in `WallDirectionMenu` muss dieselbe Aussage machen.
  */
-/**
- * Was am losen Zettel nichts tut: „verschieben" — eine erledigte Aufgabe wird
- * nicht verschoben (→ `onPressDirection`). Der Kranz lässt die Richtung
- * unbeschriftet, statt einen toten Eintrag anzubieten.
- */
-const LOOSE_DEAD_DIRECTIONS: readonly PressDirection[] = ['up']
-
 const onPressDirection = (direction: PressDirection) => {
   const subtask = pressedSubtask.value
   if (subtask) return onSubtaskDirection(subtask, direction)
   dialogSubtask.value = null
-  if (isProject.value) {
-    if (direction === 'down') openProjectWork()
-    return
-  }
-  if (direction === 'down') {
+  const action = noteDirectionAction(direction, {
+    isProject: isProject.value,
+    loose: props.loose,
+    unrated: unrated.value,
+  })
+  if (action === 'project-work') openProjectWork()
+  else if (action === 'tear') {
     const el = root.value
     if (el) void tearNote(el)
-    return
-  }
-  if (direction === 'up') {
-    // Ein loser Zettel ist erledigt, und „erledigt UND verschoben" darf nicht
-    // entstehen (→ `showPostpone` in `TaskEditModal.vue`). Erst anpinnen.
-    if (!props.loose) showPostponeModal.value = true
-  } else if (direction === 'left') showAssignmentModal.value = true
-  // Unbewertet gibt es keine Standardpunkte, von denen man abwiche: auch
-  // „rechts“ ist dann das erste Bewerten (→ `tearNote`).
-  else if (unrated.value) {
-    const el = root.value
-    if (el) void tearNote(el)
-  } else showCompletionModal.value = true
+  } else if (action === 'postpone') showPostponeModal.value = true
+  else if (action === 'assign') showAssignmentModal.value = true
+  else if (action === 'complete') showCompletionModal.value = true
 }
 
 // --- Kranz an einem Zettelchen -----------------------------------------------
@@ -638,28 +581,26 @@ const miniElement = (subtaskId: string) =>
  */
 const SUBTASK_LINES: Partial<Record<PressDirection, string[]>> = { up: ['bearbeiten'] }
 
-/** Was am Zettelchen nichts tut: abgehakt ist es fertig, eine Checkliste hat keine Punkte. */
-const subtaskDeadDirections = (subtask: Task): PressDirection[] => {
-  if (tracksProgress.value && subtask.completed) return ['down', 'right']
-  if (subtask.subtask_points_mode === 'checklist') return ['right']
-  return []
-}
+/** Was am Zettelchen nichts tut (→ `subtaskDeadDirections` in `lib/noteDirections`). */
+const subtaskDeadDirections = (subtask: Task): PressDirection[] =>
+  subtaskDeadDirectionsOf(subtask, tracksProgress.value)
 
+/** Führt aus, was `subtaskDirectionAction` der Richtung am Zettelchen zuordnet. */
 const onSubtaskDirection = (subtask: Task, direction: PressDirection) => {
-  if (subtaskDeadDirections(subtask).includes(direction)) return
-  if (direction === 'up') {
+  const action = subtaskDirectionAction(direction, subtask, tracksProgress.value)
+  if (action === 'none') return
+  if (action === 'edit') {
     editSubtaskId.value = subtask.task_id
     showSubtaskManagementModal.value = true
     return
   }
-  const el = miniElement(subtask.task_id)
-  if (direction === 'down' || (direction === 'right' && isUnrated(subtask))) {
-    // Unbewertet gibt es keine Standardpunkte, von denen man abwiche (wie am Zettel).
+  if (action === 'tear') {
+    const el = miniElement(subtask.task_id)
     if (el) void tearSubtask(subtask.task_id, el)
     return
   }
   dialogSubtask.value = subtask
-  if (direction === 'left') showAssignmentModal.value = true
+  if (action === 'assign') showAssignmentModal.value = true
   else showCompletionModal.value = true
 }
 
@@ -746,41 +687,16 @@ const isAssigned = computed(() => ownerColor.value !== null)
  */
 const noteStyle = computed((): Record<string, string> => {
   const pull = isNoteTearing.value ? tearPull.value : 0
-  const transform =
-    pull > 0
-      ? `translate(${(pull * 0.1).toFixed(1)}px, ${pull.toFixed(1)}px) rotate(${(rotation.value + Math.min(9, pull * 0.09)).toFixed(2)}deg)`
-      : `rotate(${rotation.value.toFixed(2)}deg)`
-  const style: Record<string, string> = { transform }
+  const style: Record<string, string> = { transform: noteTearTransform(rotation.value, pull) }
   if (ownerColor.value) style['--owner'] = ownerColor.value
   return style
 })
 
 /**
- * Der **Nachdruck** — was von Hand auf den Grundabdruck gelegt wurde
- * (→ CONTEXT.md „Überstempeln"); `null` heißt: sauber.
- *
- * Am Projekt gibt es diese Wörter nicht (jede Stufe trägt einen Spruch, die
- * Stufe steht in der Farbe) — dort bewusst `null`, statt ein Wort zu behaupten,
- * das nirgends steht. Gebraucht nur für den Tooltip; was oben liegt, sagt
- * `stampLayers`. Die Modulo-Logik liegt im Store (`cycleEmphasisLevel`).
+ * Der Tooltip am Stempel (→ `lib/stampLabels`): am losen Zettel „erst anpinnen",
+ * sonst der Nachdruck — am Projekt gezählt statt benannt.
  */
-const emphasisLabel = computed((): string | null => {
-  if (props.task.task_type === 'project') return null
-  if (props.task.emphasis_level === 1) return 'WICHTIG'
-  if (props.task.emphasis_level === 2) return 'DRINGEND'
-  return null
-})
-
-/**
- * Der Tooltip am Stempel. Am Projekt steht kein Stufenwort da, die Stufe ist
- * eine Farbe — dort wird sie gezählt statt benannt.
- */
-const stampTitle = computed((): string => {
-  if (props.loose) return 'Erledigt — erst anpinnen, dann überstempeln'
-  if (props.task.emphasis_level === 0) return 'Tippen: überstempeln'
-  if (emphasisLabel.value) return `Überstempelt: ${emphasisLabel.value} — tippen zum Weiterdrehen`
-  return `Überstempelt: ${props.task.emphasis_level}× — tippen zum Weiterdrehen`
-})
+const stampTitle = computed(() => stampTitleOf(props.task, { loose: props.loose }))
 
 /**
  * Der **Abdruckstapel** (→ CONTEXT.md „Überstempeln", `stampStackOf`): nur die
