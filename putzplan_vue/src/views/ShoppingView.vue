@@ -7,6 +7,7 @@ import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useGraceWindow } from '@/composables/useGraceWindow'
 import { useCategoryRail } from '@/composables/useCategoryRail'
 import { useCategoryDrag } from '@/composables/useCategoryDrag'
+import { useListSections, useMoveHighlight } from '@/composables/useListSections'
 import { categoryColor } from '@/lib/categoryColor'
 import type { ShoppingItem } from '@/types/ShoppingItem'
 import ListEditModal from '@/components/ListEditModal.vue'
@@ -19,7 +20,6 @@ import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
 import { clampQuantity } from '@/lib/clampQuantity'
-import { nameSuggestions } from '@/lib/nameSuggestions'
 import { useGuestShareStore } from '@/stores/guestShareStore'
 import { flashedShoppingIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
@@ -67,50 +67,10 @@ const editingItem = ref<ShoppingItem | null>(null)
 const editingCategory = ref<{ name: string; count: number; purchasedCount: number } | null>(null)
 const showCategoryCreate = ref(false)
 
-// --- Per-section UI state (session-only, reset on list switch) ---------------
-const addDraft = ref<Record<string, string>>({})
-const addQty = ref<Record<string, number>>({})
-const qtyFieldOpen = ref<Set<string>>(new Set())
-const sectionOverride = ref<Map<string, boolean>>(new Map())
-const forcedAddOpen = ref<Set<string>>(new Set())
-const suggestFocusKey = ref<string | null>(null)
-
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
 
 // --- Grace window (delayed move to the Gekauft block) -----------------------
 const { graceIds, markGrace, clearGrace, clearAllGrace } = useGraceWindow(6000)
-
-// --- Gedämpfte (leere) Kategorien --------------------------------------------
-// Abgeleiteter Zustand, nichts Gespeichertes: eine Kategorie ohne Produkte
-// (`items.length === 0`, dieselbe „leer"-Definition wie in `compareCategoryGroups`)
-// ist gedämpft, bis sie in dieser Sitzung angetippt wurde. `undampedCategories`
-// hält NUR den Tipp fest — die Prüfung "ist sie noch leer" bleibt live in
-// `isCategoryDamped`, sonst würde eine später wieder geleerte Kategorie
-// normal groß hängen bleiben (siehe Watcher unten).
-const undampedCategories = ref<Set<string>>(new Set())
-const isCategoryEmpty = (group: ShoppingCategoryGroup): boolean => group.items.length === 0
-const isCategoryDamped = (group: ShoppingCategoryGroup): boolean =>
-  isCategoryEmpty(group) && !undampedCategories.value.has(group.key)
-const touchCategory = (key: string) => {
-  undampedCategories.value.add(key)
-}
-
-watch(
-  () => shoppingStore.currentListId,
-  () => {
-    addDraft.value = {}
-    addQty.value = {}
-    qtyFieldOpen.value = new Set()
-    sectionOverride.value = new Map()
-    forcedAddOpen.value = new Set()
-    suggestFocusKey.value = null
-    undampedCategories.value = new Set()
-    clearAllGrace()
-    // Auch die obere Leiste: eine stehengebliebene Zielkategorie gehört zur alten
-    // Liste und würde hier sonst als neue Kategorie angelegt.
-    resetTopBar()
-  },
-)
 
 // Trigger sync when coming back online
 watch(isOnline, async (online) => {
@@ -159,30 +119,13 @@ const displaySections = computed<ShoppingCategoryGroup[]>(() => {
   return base
 })
 
-// Sobald eine Kategorie wieder Produkte trägt, verfällt ihr Tipp-Vermerk. Bleibt
-// er stehen, würde eine später erneut geleerte Kategorie fälschlich normal groß
-// bleiben — der Tipp darf nicht ewig nachwirken.
-watch(displaySections, (groups) => {
-  for (const group of groups) {
-    if (!isCategoryEmpty(group)) undampedCategories.value.delete(group.key)
-  }
-})
-
 const gekauftItems = computed(() =>
   shoppingStore.purchasedItems.filter((i) => !graceIds.value.has(i.shopping_item_id)),
 )
 
-// --- Section collapse -------------------------------------------------------
-/** Leere Kategorien starten eingeklappt — sie stehen ohnehin am Listenende. */
-const isSectionOpen = (group: ShoppingCategoryGroup): boolean => {
-  const override = sectionOverride.value.get(group.key)
-  return override !== undefined ? override : group.items.length > 0
-}
-const toggleSection = (group: ShoppingCategoryGroup) => {
-  sectionOverride.value.set(group.key, !isSectionOpen(group))
-}
-
-// --- Kontextuelle Add-Zeile -------------------------------------------------
+// --- Kategorie-Sektionen: Add-Zeile, Aufklappen, gedämpfte Kategorien --------
+// Sitzungszustand, beim Listenwechsel zurückgesetzt (`useListSections`). Was den
+// Einkauf von der Checkliste unterscheidet, steht in den Optionen unten.
 /**
  * Sobald in der Liste das erste Produkt gekauft ist, räumen sich ALLE
  * Add-Zeilen weg — nicht nur die der betroffenen Kategorie. Abhaken heißt, dass
@@ -215,29 +158,53 @@ const toggleSection = (group: ShoppingCategoryGroup) => {
 const purchasedPerCategory = computed(() => shoppingStore.purchasedPerCategory)
 const anythingPurchased = computed(() => shoppingStore.purchasedItems.length > 0)
 
-const isAddOpen = (group: ShoppingCategoryGroup): boolean =>
-  forcedAddOpen.value.has(group.key) || !anythingPurchased.value
+const {
+  addDraft,
+  addQty,
+  qtyFieldOpen,
+  sectionOverride,
+  suggestFocusKey,
+  reset: resetSections,
+  isCategoryDamped,
+  isSectionOpen,
+  isAddOpen,
+  openAddLine,
+  onCatHeaderClick,
+  suggestionsFor,
+  onAddFocus: onSectionAddFocus,
+  onAddBlur: onSectionAddBlur,
+  openQtyField,
+  closeQtyField,
+  handleSectionAdd,
+  selectSuggestion: selectSectionSuggestion,
+} = useListSections<ShoppingCategoryGroup>({
+  groups: () => displaySections.value,
+  // Leer heißt ohne Produkte (`items.length === 0`), dieselbe „leer"-Definition
+  // wie in `compareCategoryGroups`.
+  isEmpty: (group) => group.items.length === 0,
+  // Leere Kategorien starten eingeklappt — sie stehen ohnehin am Listenende.
+  openByDefault: (group) => group.items.length > 0,
+  // Listenweit, nicht je Kategorie — siehe ENTSCHEIDUNG DES NUTZERS oben. Ein
+  // Tipp auf eine gedämpfte Kategorie löst über `openAddLine` nur zusätzlich
+  // denselben Vorrang aus, den auch das Plus im Kopf benutzt.
+  addOpenByDefault: () => !anythingPurchased.value,
+  knownItems: () => shoppingStore.items,
+  addItem: (group, name, quantity) =>
+    shoppingStore.createItem({ name, category: group.category, quantity }),
+  // Clear the input immediately (optimistic) rather than after the sync round-trip.
+  clearDraft: 'before-add',
+})
 
-const openAddLine = (group: ShoppingCategoryGroup) => {
-  forcedAddOpen.value.add(group.key)
-  sectionOverride.value.set(group.key, true)
-}
-
-// Ein Tipp auf eine GEDÄMPFTE Kategorie heißt „hier will ich etwas hineinlegen":
-// entdämpfen, Abschnitt offen, Eingabezeile offen — über `openAddLine`, denselben
-// Vorrang-Mechanismus, den auch der „+"-Knopf im Kopf benutzt (siehe die
-// ENTSCHEIDUNG-DES-NUTZERS-Notiz oben: die bleibt unangetastet, hier wird sie nur
-// zusätzlich ausgelöst). Eine normale (gefüllte oder bereits entdämpfte)
-// Kategorie klappt weiterhin ganz gewöhnlich über `toggleSection` auf und zu —
-// dort ändert sich nichts.
-const onCatHeaderClick = (group: ShoppingCategoryGroup) => {
-  if (isCategoryDamped(group)) {
-    touchCategory(group.key)
-    openAddLine(group)
-    return
-  }
-  toggleSection(group)
-}
+watch(
+  () => shoppingStore.currentListId,
+  () => {
+    resetSections()
+    clearAllGrace()
+    // Auch die obere Leiste: eine stehengebliebene Zielkategorie gehört zur alten
+    // Liste und würde hier sonst als neue Kategorie angelegt.
+    resetTopBar()
+  },
+)
 
 // --- Top add-bar autocomplete ----------------------------------------------
 const suggestions = computed(() => {
@@ -322,47 +289,6 @@ const handleInputBlur = () => {
   setTimeout(() => {
     showSuggestions.value = false
   }, 200)
-}
-
-// --- Per-section add line ----------------------------------------------------
-const suggestionsFor = (group: ShoppingCategoryGroup): string[] =>
-  nameSuggestions(addDraft.value[group.key] ?? '', shoppingStore.items, group.items)
-
-// Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
-// aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
-const onSectionAddFocus = (key: string) => {
-  suggestFocusKey.value = key
-}
-const onSectionAddBlur = () => {
-  setTimeout(() => {
-    suggestFocusKey.value = null
-  }, 200)
-}
-
-const openQtyField = (key: string) => {
-  if (!addQty.value[key]) addQty.value[key] = 1
-  qtyFieldOpen.value.add(key)
-}
-const closeQtyField = (key: string) => {
-  addQty.value[key] = clampQuantity(addQty.value[key])
-  qtyFieldOpen.value.delete(key)
-}
-
-const handleSectionAdd = async (group: ShoppingCategoryGroup) => {
-  const name = (addDraft.value[group.key] ?? '').trim()
-  if (!name) return
-  const qty = clampQuantity(addQty.value[group.key])
-  // Clear the input immediately (optimistic) rather than after the sync round-trip.
-  addDraft.value[group.key] = ''
-  addQty.value[group.key] = 1
-  qtyFieldOpen.value.delete(group.key)
-  await shoppingStore.createItem({ name, category: group.category, quantity: qty })
-}
-
-const selectSectionSuggestion = (group: ShoppingCategoryGroup, name: string) => {
-  addDraft.value[group.key] = name
-  suggestFocusKey.value = null
-  handleSectionAdd(group)
 }
 
 // --- Item interactions ------------------------------------------------------
@@ -455,8 +381,7 @@ useFlash(flashedShoppingIds, (ids) => {
  */
 /** Kurz nach dem Ablegen hervorgehoben, damit der Sprung an den alphabetischen
  *  Platz nachvollziehbar bleibt. */
-const justMovedId = ref<string | null>(null)
-let moveHighlightTimer: number | null = null
+const { justMovedId, markMoved } = useMoveHighlight()
 
 const {
   bind: bindDrag,
@@ -466,11 +391,7 @@ const {
   group: 'shopping-items',
   categoryOf: (el) => el.dataset.catName || null,
   onMove: (itemId, category) => {
-    justMovedId.value = itemId
-    if (moveHighlightTimer !== null) clearTimeout(moveHighlightTimer)
-    moveHighlightTimer = window.setTimeout(() => {
-      justMovedId.value = null
-    }, 600)
+    markMoved(itemId)
     shoppingStore.updateItem(itemId, { category })
   },
 })

@@ -16,6 +16,7 @@ import { categoryRank, compareCategoryGroups } from '@/lib/categoryOrder'
 import { useGraceWindow } from '@/composables/useGraceWindow'
 import { useCategoryRail } from '@/composables/useCategoryRail'
 import { useCategoryDrag } from '@/composables/useCategoryDrag'
+import { useListSections, useMoveHighlight } from '@/composables/useListSections'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import ListEditModal from '@/components/ListEditModal.vue'
 import ChecklistItemEditModal from '@/components/ChecklistItemEditModal.vue'
@@ -27,7 +28,6 @@ import ListAddBar from '@/components/ListAddBar.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
-import { clampQuantity } from '@/lib/clampQuantity'
 import { nameSuggestions } from '@/lib/nameSuggestions'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
@@ -105,44 +105,8 @@ const showCategoryCreate = ref(false)
 const editingItem = ref<ChecklistItem | null>(null)
 const editingCategory = ref<{ name: string; count: number; doneCount: number } | null>(null)
 
-// --- Per-section UI state (session-only, reset on list switch) ---------------
-const addDraft = ref<Record<string, string>>({})
-const addQty = ref<Record<string, number>>({})
-const qtyFieldOpen = ref<Set<string>>(new Set())
-const forcedAddOpen = ref<Set<string>>(new Set())
-const sectionOverride = ref<Map<string, boolean>>(new Map())
-
-// --- Gedämpfte (leere) Kategorien --------------------------------------------
-// Abgeleiteter Zustand, nichts Gespeichertes: eine Kategorie ohne Einträge
-// (`group.total === 0`) ist gedämpft, bis sie in dieser Sitzung angetippt
-// wurde. `undampedCategories` hält NUR den Tipp fest — ob eine Kategorie noch
-// leer ist, wird live geprüft, sonst würde eine später wieder geleerte
-// Kategorie fälschlich normal groß hängen bleiben (siehe Watcher unten).
-const undampedCategories = ref<Set<string>>(new Set())
-const isCategoryEmpty = (group: CategoryGroup): boolean => group.total === 0
-const isCategoryDamped = (group: CategoryGroup): boolean =>
-  isCategoryEmpty(group) && !undampedCategories.value.has(group.key)
-const touchCategory = (key: string) => {
-  undampedCategories.value.add(key)
-}
-
 // Focus the number field the moment it appears.
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
-
-watch(
-  () => store.currentListId,
-  () => {
-    addDraft.value = {}
-    addQty.value = {}
-    qtyFieldOpen.value = new Set()
-    suggestFocusKey.value = null
-    forcedAddOpen.value = new Set()
-    sectionOverride.value = new Map()
-    doneOpen.value = new Set()
-    undampedCategories.value = new Set()
-    clearAllGrace()
-  },
-)
 
 // --- Grace window for freshly-checked items ---------------------------------
 // Just-packed items stay visible (struck-through) for a moment so a mis-check
@@ -182,99 +146,54 @@ const displaySections = computed<DisplayCategoryGroup[]>(() =>
 /** Vollständig = keine sichtbar offenen Einträge mehr, aber auch nicht leer. */
 const isCategoryComplete = (group: CategoryGroup): boolean => categoryRank(group) === 1
 
-// Sobald eine Kategorie wieder Einträge trägt, verfällt ihr Tipp-Vermerk. Bleibt
-// er stehen, würde eine später erneut geleerte Kategorie fälschlich normal groß
-// bleiben — der Tipp darf nicht ewig nachwirken.
-watch(displaySections, (groups) => {
-  for (const group of groups) {
-    if (!isCategoryEmpty(group)) undampedCategories.value.delete(group.key)
-  }
+// --- Kategorie-Sektionen: Add-Zeile, Aufklappen, gedämpfte Kategorien --------
+// Sitzungszustand, beim Listenwechsel zurückgesetzt (`useListSections`). Was die
+// Checkliste vom Einkauf unterscheidet, steht in den Optionen.
+const {
+  addDraft,
+  addQty,
+  qtyFieldOpen,
+  sectionOverride,
+  suggestFocusKey,
+  reset: resetSections,
+  isCategoryDamped,
+  isSectionOpen,
+  isAddOpen,
+  openAddLine,
+  onCatHeaderClick,
+  suggestionsFor,
+  onAddFocus,
+  onAddBlur,
+  openQtyField,
+  closeQtyField,
+  handleSectionAdd,
+  selectSuggestion,
+} = useListSections<DisplayCategoryGroup>({
+  groups: () => displaySections.value,
+  // Leer heißt ohne Einträge (`group.total === 0`).
+  isEmpty: (group) => group.total === 0,
+  // Standard: nur aktive Kategorien (Rang 0) stehen offen. Vollständige und leere
+  // klappen ein — die eine ist abgearbeitet, die andere hat nichts zu zeigen.
+  openByDefault: (group) => categoryRank(group) === 0,
+  // Kategorieweise, nicht listenweit (Entscheidung des Leads, E1): beim Packen
+  // wird man Kategorie für Kategorie fertig — solange in *dieser* Kategorie noch
+  // nichts erledigt ist, schreibt man vermutlich noch daran.
+  addOpenByDefault: (group) => group.doneCount === 0,
+  // Namensvorschläge aus allen Einträgen über die Listen des Haushalts.
+  knownItems: () => store.items,
+  addItem: (group, name, quantity) => store.addItem(name, group.category, quantity),
+  // Erst nach dem Speichern leeren, nicht vorher wie im Einkauf.
+  clearDraft: 'after-add',
 })
 
-// --- Section open/collapse --------------------------------------------------
-// Standard: nur aktive Kategorien (Rang 0) stehen offen. Vollständige und leere
-// klappen ein — die eine ist abgearbeitet, die andere hat nichts zu zeigen.
-const isSectionOpen = (group: CategoryGroup): boolean => {
-  const override = sectionOverride.value.get(group.key)
-  return override !== undefined ? override : categoryRank(group) === 0
-}
-
-const toggleSection = (group: CategoryGroup) => {
-  sectionOverride.value.set(group.key, !isSectionOpen(group))
-}
-
-// Ein Tipp auf eine GEDÄMPFTE Kategorie heißt „hier will ich etwas hineinlegen":
-// entdämpfen, Abschnitt offen, Eingabezeile offen — über dieselben Session-Refs,
-// die `toggleSection`/`isAddOpen` ohnehin schon lesen (`sectionOverride`,
-// `forcedAddOpen`), nicht über eine neue Regel. Eine normale (gefüllte oder
-// bereits entdämpfte) Kategorie klappt weiterhin ganz gewöhnlich über
-// `toggleSection` auf und zu — dort ändert sich nichts.
-const onCatHeaderClick = (group: CategoryGroup) => {
-  if (isCategoryDamped(group)) {
-    touchCategory(group.key)
-    sectionOverride.value.set(group.key, true)
-    forcedAddOpen.value.add(group.key)
-    return
-  }
-  toggleSection(group)
-}
-
-// --- Contextual add line ----------------------------------------------------
-// Kategorieweise, nicht listenweit (Entscheidung des Leads, E1): beim Packen
-// wird man Kategorie für Kategorie fertig — solange in *dieser* Kategorie noch
-// nichts erledigt ist, schreibt man vermutlich noch daran.
-const isAddOpen = (group: CategoryGroup): boolean =>
-  forcedAddOpen.value.has(group.key) || group.doneCount === 0
-
-// Der Plus-Knopf in der Kopfzeile holt die Zeile auch dann zurück, wenn die
-// Sektion gerade eingeklappt ist — sonst schreibt man ins Unsichtbare.
-const openAddLine = (group: CategoryGroup) => {
-  forcedAddOpen.value.add(group.key)
-  sectionOverride.value.set(group.key, true)
-}
-
-// --- Name suggestions (from all items across the household's lists) ---------
-const suggestFocusKey = ref<string | null>(null)
-
-const suggestionsFor = (group: CategoryGroup): string[] =>
-  nameSuggestions(addDraft.value[group.key] ?? '', store.items, group.items)
-
-// Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
-// aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
-const onAddFocus = (key: string) => {
-  suggestFocusKey.value = key
-}
-const onAddBlur = () => {
-  setTimeout(() => {
-    suggestFocusKey.value = null
-  }, 200)
-}
-
-const selectSuggestion = (group: CategoryGroup, name: string) => {
-  addDraft.value[group.key] = name
-  suggestFocusKey.value = null
-  handleSectionAdd(group)
-}
-
-const openQtyField = (key: string) => {
-  if (!addQty.value[key]) addQty.value[key] = 1
-  qtyFieldOpen.value.add(key)
-}
-
-const closeQtyField = (key: string) => {
-  addQty.value[key] = clampQuantity(addQty.value[key])
-  qtyFieldOpen.value.delete(key)
-}
-
-const handleSectionAdd = async (group: CategoryGroup) => {
-  const name = (addDraft.value[group.key] ?? '').trim()
-  if (!name) return
-  const qty = clampQuantity(addQty.value[group.key])
-  await store.addItem(name, group.category, qty)
-  addDraft.value[group.key] = ''
-  addQty.value[group.key] = 1
-  qtyFieldOpen.value.delete(group.key)
-}
+watch(
+  () => store.currentListId,
+  () => {
+    resetSections()
+    doneOpen.value = new Set()
+    clearAllGrace()
+  },
+)
 
 // --- Obere Leiste -----------------------------------------------------------
 /** Namensvorschläge aus allen Listen des Haushalts, höchstens fünf. */
@@ -490,8 +409,7 @@ const handleCategoryDelete = async (name: string, withItems: boolean) => {
 
 // --- Ziehen zwischen Kategorien ---------------------------------------------
 /** Kurz nach dem Ablegen hervorgehoben, damit der Sprung nachvollziehbar bleibt. */
-const justMovedId = ref<string | null>(null)
-let moveHighlightTimer: number | null = null
+const { justMovedId, markMoved } = useMoveHighlight()
 
 const {
   bind: bindDrag,
@@ -503,11 +421,7 @@ const {
   group: `${props.railStorageKey}-items`,
   categoryOf: (el) => el.dataset.catName || null,
   onMove: (itemId, category) => {
-    justMovedId.value = itemId
-    if (moveHighlightTimer !== null) clearTimeout(moveHighlightTimer)
-    moveHighlightTimer = window.setTimeout(() => {
-      justMovedId.value = null
-    }, 600)
+    markMoved(itemId)
     store.moveItemToCategory(itemId, category)
   },
 })
