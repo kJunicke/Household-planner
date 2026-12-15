@@ -1,6 +1,7 @@
 /**
  * Die Werkzeuge des Assistenten für Mitbringlisten (CONTEXT.md § Mitbringliste).
- * Anlegen, Umbenennen und die Notiz zur Liste stehen bei den anderen Listen (`listTools.ts`).
+ * Anlegen, Umbenennen und die Notiz zur Liste stehen bei den anderen Listen
+ * (`listManagementTools.ts`).
  *
  * Eintragen kann er für jeden Teilnehmer: die Liste läuft auf Vertrauensbasis,
  * jeder darf für jeden ändern. „Mein Einkauf“ abhaken nur für die Person, die
@@ -10,8 +11,8 @@ import type { useBringStore } from '@/stores/bringStore'
 import type { BringList, BringShare, BringThing } from '@/types/Bring'
 import { coverage, sameThing, withCount } from '@/lib/bringRules'
 import { BRING_COUNT_MAX } from '@/lib/limits'
-import { guestLinkLoss, label, outcomeOf, type ListToolStores } from './listTools'
-import { askToDelete, error, idList } from './toolKit'
+import { guestLinkLoss, type GuestLinkStore } from './guestLinks'
+import { askToDelete, error, idList, label, outcomeOf } from './toolKit'
 import type { AssistantPage, AssistantTool, Change, ChangedEntry, ToolOutcome } from './tools'
 
 /** Der Teil des Stores, den die Werkzeuge brauchen. */
@@ -36,7 +37,7 @@ export type BringToolStore = Pick<
   | 'restore'
 >
 
-type Stores = Pick<ListToolStores, 'bring' | 'guestLinks'>
+type Stores = { readonly bring: BringToolStore; guestLinks: GuestLinkStore }
 type Input = Record<string, unknown>
 
 const pageOf = (listId: string): AssistantPage => ({ area: 'bring', listId })

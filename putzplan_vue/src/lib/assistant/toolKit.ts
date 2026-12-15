@@ -1,7 +1,8 @@
 /**
  * Was jedes Werkzeugmodul braucht: das Fehlerergebnis, das Ergebnis einer
- * rücknehmbaren Änderung, das Ergebnis vor der Löschkarte und das Lesen einer
- * ID-Liste aus der Eingabe. Was nur ein Bereich teilt, steht in dessen
+ * rücknehmbaren Änderung, das Ergebnis aus vielen einzelnen Änderungen, das
+ * Ergebnis vor der Löschkarte, Name mit Menge und das Lesen einer ID-Liste aus
+ * der Eingabe. Was nur ein Bereich teilt, steht in dessen
  * `…ToolShared.ts`.
  */
 import { undoAll, type Change, type ChangedEntry, type ToolOutcome } from './tools'
@@ -37,3 +38,29 @@ export const askToDelete = (what: string, confirm: () => Promise<ToolOutcome>): 
 
 /** Eine Liste von IDs in der Eingabe, z. B. `entry_ids`, als Texte; fehlt sie, keine. */
 export const idList = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
+
+/** Name mit Menge, z. B. „2× Handtuch“; eine Menge von 1 steht nicht da. */
+export const label = (name: string, quantity: number) =>
+  quantity > 1 ? `${quantity}× ${name}` : name
+
+/** Ergebnis eines schreibenden Werkzeugs aus seinen einzelnen Änderungen. */
+export function outcomeOf(
+  done: string[],
+  failed: string[],
+  changes: Change[],
+  changed: ChangedEntry[],
+  texts: { result: string; summary: string; nothing: string; failedSummary: string },
+): ToolOutcome {
+  const notDone = failed.length ? ` Fehlgeschlagen: ${failed.join(', ')}` : ''
+  if (done.length === 0) {
+    return {
+      ...error(`${texts.nothing}${notDone}`),
+      ...(failed.length ? { summary: `✗ ${texts.failedSummary}: ${failed.join(', ')}` } : {}),
+    }
+  }
+  return {
+    result: `${texts.result}.${notDone}`,
+    summary: texts.summary,
+    ...(changes.length ? { undo: undoAll(changes.map((c) => c.undo)), changes, changed } : {}),
+  }
+}
