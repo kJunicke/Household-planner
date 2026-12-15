@@ -3,6 +3,14 @@ import type { SubtaskEdit, Task } from '@/types/Task'
 import { ref, computed, onMounted } from 'vue'
 import { TASK_TITLE_MAX_LENGTH } from '@/lib/limits'
 import { moveSubtask, type SubtaskOrderChange } from '@/lib/subtaskOrder'
+import {
+  availableSubtaskModes,
+  deductSum,
+  deductBudgetLeft,
+  deductOverflows,
+  deductWouldOverflow,
+  type SubtaskPointsMode,
+} from '@/lib/subtaskModes'
 import PointPicker from './PointPicker.vue'
 import ModalShell from './ModalShell.vue'
 
@@ -20,10 +28,10 @@ interface Emits {
     subtaskData: {
       title: string
       effort: number
-      subtask_points_mode: 'checklist' | 'deduct' | 'bonus'
+      subtask_points_mode: SubtaskPointsMode
     },
   ): void
-  (e: 'updateSubtaskPointsMode', subtaskId: string, mode: 'checklist' | 'deduct' | 'bonus'): void
+  (e: 'updateSubtaskPointsMode', subtaskId: string, mode: SubtaskPointsMode): void
   (e: 'deleteSubtask', subtaskId: string): void
   (e: 'updateSubtask', subtaskId: string, updates: SubtaskEdit): void
   /** Neue `order_index` der Unteraufgaben, deren Platz sich ändert (→ `moveSubtask`). */
@@ -40,21 +48,10 @@ const isDailyTask = computed(() => props.parentTask.task_type === 'daily')
 // Add Subtask Form
 const newSubtaskTitle = ref('')
 const newSubtaskEffort = ref<number | null>(null)
-const newSubtaskPointsMode = ref<'checklist' | 'deduct' | 'bonus'>('bonus') // Default: bonus (für Daily + Projects)
+const newSubtaskPointsMode = ref<SubtaskPointsMode>('bonus') // Default: bonus (für Daily + Projects)
 
 // Available modes (filtered for projects and daily tasks)
-const availableModes = computed(() => {
-  if (isProject.value) {
-    // Projects: only checklist and bonus allowed
-    return ['checklist', 'bonus'] as const
-  }
-  if (isDailyTask.value) {
-    // Daily tasks: only bonus allowed (subtasks are always extra rewards)
-    return ['bonus'] as const
-  }
-  // Regular tasks: all modes allowed
-  return ['checklist', 'deduct', 'bonus'] as const
-})
+const availableModes = computed(() => availableSubtaskModes(props.parentTask.task_type))
 
 // Points Mode descriptions (für Create Form Hint)
 const modeDescriptions = {
@@ -72,33 +69,21 @@ const modeDescriptions = {
   },
 }
 
-// DEDUCT OVERFLOW VALIDATION
-// Calculate current total deduct effort from existing subtasks
-// (unbewertete zählen 0, wie in `estimateParentPoints`)
-const currentDeductSum = computed(() => {
-  return props.existingSubtasks
-    .filter((s) => s.subtask_points_mode === 'deduct')
-    .reduce((sum, s) => sum + (s.effort ?? 0), 0)
-})
-
-// Ist die Hauptaufgabe unbewertet, gibt es noch kein Budget — und keine Warnung.
+// DEDUCT OVERFLOW VALIDATION (Regeln → `lib/subtaskModes`)
+const currentDeductSum = computed(() => deductSum(props.existingSubtasks))
 const parentEffort = computed(() => props.parentTask.effort)
-
-// Calculate remaining deduct budget
-const remainingDeductBudget = computed(() => {
-  return (parentEffort.value ?? 0) - currentDeductSum.value
-})
-
-// Check if current deduct sum already exceeds parent effort (config error)
-const isDeductOverflow = computed(() => {
-  return parentEffort.value !== null && currentDeductSum.value > parentEffort.value
-})
-
-// Check if adding this new subtask as deduct would cause overflow
-const wouldCauseDeductOverflow = computed(() => {
-  if (newSubtaskPointsMode.value !== 'deduct' || parentEffort.value === null) return false
-  return currentDeductSum.value + (newSubtaskEffort.value ?? 0) > parentEffort.value
-})
+const remainingDeductBudget = computed(() =>
+  deductBudgetLeft(parentEffort.value, currentDeductSum.value),
+)
+const isDeductOverflow = computed(() => deductOverflows(parentEffort.value, currentDeductSum.value))
+const wouldCauseDeductOverflow = computed(() =>
+  deductWouldOverflow(
+    newSubtaskPointsMode.value,
+    newSubtaskEffort.value,
+    parentEffort.value,
+    currentDeductSum.value,
+  ),
+)
 
 const canAddSubtask = computed(() => {
   return newSubtaskTitle.value.trim().length > 0 && newSubtaskEffort.value !== null
@@ -123,7 +108,7 @@ const handleClose = () => {
   emit('close')
 }
 
-const handlePointsModeChange = (subtaskId: string, mode: 'checklist' | 'deduct' | 'bonus') => {
+const handlePointsModeChange = (subtaskId: string, mode: SubtaskPointsMode) => {
   emit('updateSubtaskPointsMode', subtaskId, mode)
 }
 
