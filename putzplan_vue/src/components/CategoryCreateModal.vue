@@ -15,6 +15,7 @@ import { normalizeCategoryName } from '@/lib/categoryOrder'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import type { CategoryOption } from '@/types/CategoryOption'
 import type { ImportSource } from '@/types/CategoryImport'
+import ModalShell from '@/components/ModalShell.vue'
 
 /** Eintrag einer Liste, so wie diese Maske ihn braucht — listentypunabhängig. */
 interface PickableItem {
@@ -135,105 +136,94 @@ const submit = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Kategorie anlegen</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    title="Kategorie anlegen"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="emit('close')"
+  >
+    <CategoryCombobox
+      v-model="name"
+      :options="categoryOptions"
+      placeholder="Name der Kategorie…"
+      @submit="submit"
+    />
 
-        <div class="modal-body">
-          <CategoryCombobox
-            v-model="name"
-            :options="categoryOptions"
-            placeholder="Name der Kategorie…"
-            @submit="submit"
-          />
+    <p class="pick-hint text-muted">
+      {{ itemNoun.many }}, die hineingehören — bereits zugeordnete dürfen wechseln.
+    </p>
 
-          <p class="pick-hint text-muted">
-            {{ itemNoun.many }}, die hineingehören — bereits zugeordnete dürfen wechseln.
-          </p>
-
-          <div v-if="rows.length" class="pick-list">
-            <button
-              v-for="item in rows"
-              :key="item.id"
-              type="button"
-              class="pick-row"
-              :class="{ picked: selected.has(item.id) }"
-              @click="toggle(item.id)"
-            >
-              <i
-                class="pick-box bi"
-                :class="selected.has(item.id) ? 'bi-check-square-fill' : 'bi-square'"
-              ></i>
-              <span class="pick-name" :class="{ done: item.done }">{{ item.name }}</span>
-              <span v-if="item.quantity > 1" class="pick-qty">×{{ item.quantity }}</span>
-              <span v-if="item.category" class="pick-current">
-                <span class="pick-dot" :style="{ background: categoryColor(item.category) }"></span>
-                {{ item.category }}
-              </span>
-            </button>
-          </div>
-          <p v-else class="empty-hint text-muted">
-            Diese Liste hat noch keine {{ itemNoun.many }}.
-          </p>
-
-          <!-- Übernehmen aus einer fremden Liste: nur sichtbar, wenn es zum
-               getippten Namen überhaupt eine Quelle gibt. -->
-          <template v-if="importSources.length">
-            <p class="pick-hint text-muted">{{ itemNoun.many }} übernehmen aus</p>
-            <div class="src-list">
-              <button
-                type="button"
-                class="src-row"
-                :class="{ picked: !importFrom }"
-                @click="importFrom = null"
-              >
-                <i class="src-box bi" :class="!importFrom ? 'bi-record-circle' : 'bi-circle'"></i>
-                <span class="src-name">keine — nur den Namen anlegen</span>
-              </button>
-              <button
-                v-for="source in importSources"
-                :key="source.listId"
-                type="button"
-                class="src-row"
-                :class="{ picked: importFrom?.listId === source.listId }"
-                @click="importFrom = source"
-              >
-                <i
-                  class="src-box bi"
-                  :class="importFrom?.listId === source.listId ? 'bi-record-circle' : 'bi-circle'"
-                ></i>
-                <span class="src-name">{{ source.listName }}</span>
-                <span class="src-count">({{ source.count }})</span>
-              </button>
-            </div>
-
-            <ul v-if="importFrom && previewItems.length" class="preview-list">
-              <li
-                v-for="item in previewItems"
-                :key="item.id"
-                :class="{ 'preview-dupe': isDupe(item) }"
-              >
-                <span class="preview-name">{{ item.name }}</span>
-                <span v-if="item.quantity > 1" class="preview-qty">×{{ item.quantity }}</span>
-                <span v-if="isDupe(item)" class="preview-badge">bereits vorhanden</span>
-              </li>
-            </ul>
-          </template>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" :disabled="!canSubmit" @click="submit">
-            Anlegen<span v-if="countLabel">{{ countLabel }}</span>
-          </button>
-        </div>
-      </div>
+    <div v-if="rows.length" class="pick-list">
+      <button
+        v-for="item in rows"
+        :key="item.id"
+        type="button"
+        class="pick-row"
+        :class="{ picked: selected.has(item.id) }"
+        @click="toggle(item.id)"
+      >
+        <i
+          class="pick-box bi"
+          :class="selected.has(item.id) ? 'bi-check-square-fill' : 'bi-square'"
+        ></i>
+        <span class="pick-name" :class="{ done: item.done }">{{ item.name }}</span>
+        <span v-if="item.quantity > 1" class="pick-qty">×{{ item.quantity }}</span>
+        <span v-if="item.category" class="pick-current">
+          <span class="pick-dot" :style="{ background: categoryColor(item.category) }"></span>
+          {{ item.category }}
+        </span>
+      </button>
     </div>
-  </Teleport>
+    <p v-else class="empty-hint text-muted">Diese Liste hat noch keine {{ itemNoun.many }}.</p>
+
+    <!-- Übernehmen aus einer fremden Liste: nur sichtbar, wenn es zum
+         getippten Namen überhaupt eine Quelle gibt. -->
+    <template v-if="importSources.length">
+      <p class="pick-hint text-muted">{{ itemNoun.many }} übernehmen aus</p>
+      <div class="src-list">
+        <button
+          type="button"
+          class="src-row"
+          :class="{ picked: !importFrom }"
+          @click="importFrom = null"
+        >
+          <i class="src-box bi" :class="!importFrom ? 'bi-record-circle' : 'bi-circle'"></i>
+          <span class="src-name">keine — nur den Namen anlegen</span>
+        </button>
+        <button
+          v-for="source in importSources"
+          :key="source.listId"
+          type="button"
+          class="src-row"
+          :class="{ picked: importFrom?.listId === source.listId }"
+          @click="importFrom = source"
+        >
+          <i
+            class="src-box bi"
+            :class="importFrom?.listId === source.listId ? 'bi-record-circle' : 'bi-circle'"
+          ></i>
+          <span class="src-name">{{ source.listName }}</span>
+          <span class="src-count">({{ source.count }})</span>
+        </button>
+      </div>
+
+      <ul v-if="importFrom && previewItems.length" class="preview-list">
+        <li v-for="item in previewItems" :key="item.id" :class="{ 'preview-dupe': isDupe(item) }">
+          <span class="preview-name">{{ item.name }}</span>
+          <span v-if="item.quantity > 1" class="preview-qty">×{{ item.quantity }}</span>
+          <span v-if="isDupe(item)" class="preview-badge">bereits vorhanden</span>
+        </li>
+      </ul>
+    </template>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" :disabled="!canSubmit" @click="submit">
+        Anlegen<span v-if="countLabel">{{ countLabel }}</span>
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
