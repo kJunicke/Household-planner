@@ -7,6 +7,7 @@ import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useGraceWindow } from '@/composables/useGraceWindow'
 import { useCategoryRail } from '@/composables/useCategoryRail'
 import { useCategoryDrag } from '@/composables/useCategoryDrag'
+import { useListSections, useMoveHighlight } from '@/composables/useListSections'
 import { categoryColor } from '@/lib/categoryColor'
 import type { ShoppingItem } from '@/types/ShoppingItem'
 import ListEditModal from '@/components/ListEditModal.vue'
@@ -17,7 +18,9 @@ import ShoppingCategoryCreateModal from '@/components/ShoppingCategoryCreateModa
 import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import LongSheet from '@/components/LongSheet.vue'
+import ListChipBar from '@/components/ListChipBar.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
+import { clampQuantity } from '@/lib/clampQuantity'
 import { useGuestShareStore } from '@/stores/guestShareStore'
 import { flashedShoppingIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
@@ -65,50 +68,10 @@ const editingItem = ref<ShoppingItem | null>(null)
 const editingCategory = ref<{ name: string; count: number; purchasedCount: number } | null>(null)
 const showCategoryCreate = ref(false)
 
-// --- Per-section UI state (session-only, reset on list switch) ---------------
-const addDraft = ref<Record<string, string>>({})
-const addQty = ref<Record<string, number>>({})
-const qtyFieldOpen = ref<Set<string>>(new Set())
-const sectionOverride = ref<Map<string, boolean>>(new Map())
-const forcedAddOpen = ref<Set<string>>(new Set())
-const suggestFocusKey = ref<string | null>(null)
-
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
 
 // --- Grace window (delayed move to the Gekauft block) -----------------------
 const { graceIds, markGrace, clearGrace, clearAllGrace } = useGraceWindow(6000)
-
-// --- Gedämpfte (leere) Kategorien --------------------------------------------
-// Abgeleiteter Zustand, nichts Gespeichertes: eine Kategorie ohne Produkte
-// (`items.length === 0`, dieselbe „leer"-Definition wie in `compareCategoryGroups`)
-// ist gedämpft, bis sie in dieser Sitzung angetippt wurde. `undampedCategories`
-// hält NUR den Tipp fest — die Prüfung "ist sie noch leer" bleibt live in
-// `isCategoryDamped`, sonst würde eine später wieder geleerte Kategorie
-// normal groß hängen bleiben (siehe Watcher unten).
-const undampedCategories = ref<Set<string>>(new Set())
-const isCategoryEmpty = (group: ShoppingCategoryGroup): boolean => group.items.length === 0
-const isCategoryDamped = (group: ShoppingCategoryGroup): boolean =>
-  isCategoryEmpty(group) && !undampedCategories.value.has(group.key)
-const touchCategory = (key: string) => {
-  undampedCategories.value.add(key)
-}
-
-watch(
-  () => shoppingStore.currentListId,
-  () => {
-    addDraft.value = {}
-    addQty.value = {}
-    qtyFieldOpen.value = new Set()
-    sectionOverride.value = new Map()
-    forcedAddOpen.value = new Set()
-    suggestFocusKey.value = null
-    undampedCategories.value = new Set()
-    clearAllGrace()
-    // Auch die obere Leiste: eine stehengebliebene Zielkategorie gehört zur alten
-    // Liste und würde hier sonst als neue Kategorie angelegt.
-    resetTopBar()
-  },
-)
 
 // Trigger sync when coming back online
 watch(isOnline, async (online) => {
@@ -157,30 +120,13 @@ const displaySections = computed<ShoppingCategoryGroup[]>(() => {
   return base
 })
 
-// Sobald eine Kategorie wieder Produkte trägt, verfällt ihr Tipp-Vermerk. Bleibt
-// er stehen, würde eine später erneut geleerte Kategorie fälschlich normal groß
-// bleiben — der Tipp darf nicht ewig nachwirken.
-watch(displaySections, (groups) => {
-  for (const group of groups) {
-    if (!isCategoryEmpty(group)) undampedCategories.value.delete(group.key)
-  }
-})
-
 const gekauftItems = computed(() =>
   shoppingStore.purchasedItems.filter((i) => !graceIds.value.has(i.shopping_item_id)),
 )
 
-// --- Section collapse -------------------------------------------------------
-/** Leere Kategorien starten eingeklappt — sie stehen ohnehin am Listenende. */
-const isSectionOpen = (group: ShoppingCategoryGroup): boolean => {
-  const override = sectionOverride.value.get(group.key)
-  return override !== undefined ? override : group.items.length > 0
-}
-const toggleSection = (group: ShoppingCategoryGroup) => {
-  sectionOverride.value.set(group.key, !isSectionOpen(group))
-}
-
-// --- Kontextuelle Add-Zeile -------------------------------------------------
+// --- Kategorie-Sektionen: Add-Zeile, Aufklappen, gedämpfte Kategorien --------
+// Sitzungszustand, beim Listenwechsel zurückgesetzt (`useListSections`). Was den
+// Einkauf von der Checkliste unterscheidet, steht in den Optionen unten.
 /**
  * Sobald in der Liste das erste Produkt gekauft ist, räumen sich ALLE
  * Add-Zeilen weg — nicht nur die der betroffenen Kategorie. Abhaken heißt, dass
@@ -213,29 +159,53 @@ const toggleSection = (group: ShoppingCategoryGroup) => {
 const purchasedPerCategory = computed(() => shoppingStore.purchasedPerCategory)
 const anythingPurchased = computed(() => shoppingStore.purchasedItems.length > 0)
 
-const isAddOpen = (group: ShoppingCategoryGroup): boolean =>
-  forcedAddOpen.value.has(group.key) || !anythingPurchased.value
+const {
+  addDraft,
+  addQty,
+  qtyFieldOpen,
+  sectionOverride,
+  suggestFocusKey,
+  reset: resetSections,
+  isCategoryDamped,
+  isSectionOpen,
+  isAddOpen,
+  openAddLine,
+  onCatHeaderClick,
+  suggestionsFor,
+  onAddFocus: onSectionAddFocus,
+  onAddBlur: onSectionAddBlur,
+  openQtyField,
+  closeQtyField,
+  handleSectionAdd,
+  selectSuggestion: selectSectionSuggestion,
+} = useListSections<ShoppingCategoryGroup>({
+  groups: () => displaySections.value,
+  // Leer heißt ohne Produkte (`items.length === 0`), dieselbe „leer"-Definition
+  // wie in `compareCategoryGroups`.
+  isEmpty: (group) => group.items.length === 0,
+  // Leere Kategorien starten eingeklappt — sie stehen ohnehin am Listenende.
+  openByDefault: (group) => group.items.length > 0,
+  // Listenweit, nicht je Kategorie — siehe ENTSCHEIDUNG DES NUTZERS oben. Ein
+  // Tipp auf eine gedämpfte Kategorie löst über `openAddLine` nur zusätzlich
+  // denselben Vorrang aus, den auch das Plus im Kopf benutzt.
+  addOpenByDefault: () => !anythingPurchased.value,
+  knownItems: () => shoppingStore.items,
+  addItem: (group, name, quantity) =>
+    shoppingStore.createItem({ name, category: group.category, quantity }),
+  // Clear the input immediately (optimistic) rather than after the sync round-trip.
+  clearDraft: 'before-add',
+})
 
-const openAddLine = (group: ShoppingCategoryGroup) => {
-  forcedAddOpen.value.add(group.key)
-  sectionOverride.value.set(group.key, true)
-}
-
-// Ein Tipp auf eine GEDÄMPFTE Kategorie heißt „hier will ich etwas hineinlegen":
-// entdämpfen, Abschnitt offen, Eingabezeile offen — über `openAddLine`, denselben
-// Vorrang-Mechanismus, den auch der „+"-Knopf im Kopf benutzt (siehe die
-// ENTSCHEIDUNG-DES-NUTZERS-Notiz oben: die bleibt unangetastet, hier wird sie nur
-// zusätzlich ausgelöst). Eine normale (gefüllte oder bereits entdämpfte)
-// Kategorie klappt weiterhin ganz gewöhnlich über `toggleSection` auf und zu —
-// dort ändert sich nichts.
-const onCatHeaderClick = (group: ShoppingCategoryGroup) => {
-  if (isCategoryDamped(group)) {
-    touchCategory(group.key)
-    openAddLine(group)
-    return
-  }
-  toggleSection(group)
-}
+watch(
+  () => shoppingStore.currentListId,
+  () => {
+    resetSections()
+    clearAllGrace()
+    // Auch die obere Leiste: eine stehengebliebene Zielkategorie gehört zur alten
+    // Liste und würde hier sonst als neue Kategorie angelegt.
+    resetTopBar()
+  },
+)
 
 // --- Top add-bar autocomplete ----------------------------------------------
 const suggestions = computed(() => {
@@ -263,7 +233,7 @@ const openTopQty = () => {
   topQtyOpen.value = true
 }
 const closeTopQty = () => {
-  topQty.value = Math.max(1, Math.floor(Number(topQty.value) || 1))
+  topQty.value = clampQuantity(topQty.value)
   topQtyOpen.value = false
 }
 
@@ -298,7 +268,7 @@ const handleAddItem = async () => {
     return
   }
 
-  const qty = Math.max(1, Math.floor(Number(topQty.value) || 1))
+  const qty = clampQuantity(topQty.value)
   const category = await ensureCategory(topCategory.value)
   resetTopBar()
   await shoppingStore.createItem({ name: value, category, quantity: qty })
@@ -320,62 +290,6 @@ const handleInputBlur = () => {
   setTimeout(() => {
     showSuggestions.value = false
   }, 200)
-}
-
-// --- Per-section add line ----------------------------------------------------
-const suggestionsFor = (group: ShoppingCategoryGroup): string[] => {
-  const q = (addDraft.value[group.key] ?? '').trim().toLowerCase()
-  if (!q) return []
-  const inSection = new Set(group.items.map((i) => i.name.trim().toLowerCase()))
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of shoppingStore.items) {
-    const name = it.name.trim()
-    const lower = name.toLowerCase()
-    if (!lower.includes(q) || inSection.has(lower) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
-
-// Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
-// aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
-const onSectionAddFocus = (key: string) => {
-  suggestFocusKey.value = key
-}
-const onSectionAddBlur = () => {
-  setTimeout(() => {
-    suggestFocusKey.value = null
-  }, 200)
-}
-
-const openQtyField = (key: string) => {
-  if (!addQty.value[key]) addQty.value[key] = 1
-  qtyFieldOpen.value.add(key)
-}
-const closeQtyField = (key: string) => {
-  const qty = Math.max(1, Math.floor(Number(addQty.value[key]) || 1))
-  addQty.value[key] = qty
-  qtyFieldOpen.value.delete(key)
-}
-
-const handleSectionAdd = async (group: ShoppingCategoryGroup) => {
-  const name = (addDraft.value[group.key] ?? '').trim()
-  if (!name) return
-  const qty = Math.max(1, Math.floor(Number(addQty.value[group.key]) || 1))
-  // Clear the input immediately (optimistic) rather than after the sync round-trip.
-  addDraft.value[group.key] = ''
-  addQty.value[group.key] = 1
-  qtyFieldOpen.value.delete(group.key)
-  await shoppingStore.createItem({ name, category: group.category, quantity: qty })
-}
-
-const selectSectionSuggestion = (group: ShoppingCategoryGroup, name: string) => {
-  addDraft.value[group.key] = name
-  suggestFocusKey.value = null
-  handleSectionAdd(group)
 }
 
 // --- Item interactions ------------------------------------------------------
@@ -468,8 +382,7 @@ useFlash(flashedShoppingIds, (ids) => {
  */
 /** Kurz nach dem Ablegen hervorgehoben, damit der Sprung an den alphabetischen
  *  Platz nachvollziehbar bleibt. */
-const justMovedId = ref<string | null>(null)
-let moveHighlightTimer: number | null = null
+const { justMovedId, markMoved } = useMoveHighlight()
 
 const {
   bind: bindDrag,
@@ -479,11 +392,7 @@ const {
   group: 'shopping-items',
   categoryOf: (el) => el.dataset.catName || null,
   onMove: (itemId, category) => {
-    justMovedId.value = itemId
-    if (moveHighlightTimer !== null) clearTimeout(moveHighlightTimer)
-    moveHighlightTimer = window.setTimeout(() => {
-      justMovedId.value = null
-    }, 600)
+    markMoved(itemId)
     shoppingStore.updateItem(itemId, { category })
   },
 })
@@ -583,43 +492,17 @@ onUnmounted(() => {
       <LongSheet :has-content="!!shoppingStore.currentListId">
         <template #tabs>
           <!-- Einkaufslisten Chip-Leiste -->
-          <div class="list-chip-bar">
-            <div class="list-chip-container">
-              <button
-                v-for="list in shoppingStore.lists"
-                :key="list.list_id"
-                :class="[
-                  'list-chip',
-                  shoppingStore.currentListId === list.list_id && 'active',
-                  flashClass(list.list_id),
-                ]"
-                @click="shoppingStore.currentListId = list.list_id"
-              >
-                <i
-                  v-if="!guest && guestShareStore.shareFor('shopping_list', list.list_id)"
-                  class="bi bi-link-45deg chip-shared"
-                  title="Per Gastlink geteilt"
-                ></i>
-                <span>{{ list.name }}</span>
-                <button
-                  v-if="!guest"
-                  class="chip-edit-btn"
-                  @click.stop="openEditModal(list)"
-                  :title="`'${list.name}' bearbeiten`"
-                >
-                  <i class="bi bi-pencil"></i>
-                </button>
-              </button>
-              <button
-                v-if="!guest"
-                class="list-chip add-chip"
-                @click="showCreateListModal = true"
-                title="Neue Liste erstellen"
-              >
-                <i class="bi bi-plus-lg"></i>
-              </button>
-            </div>
-          </div>
+          <ListChipBar
+            :lists="shoppingStore.lists"
+            :current-list-id="shoppingStore.currentListId"
+            share-kind="shopping_list"
+            :flash-class="flashClass"
+            create-title="Neue Liste erstellen"
+            :guest="guest"
+            @select="(id) => (shoppingStore.currentListId = id)"
+            @edit="openEditModal"
+            @create="showCreateListModal = true"
+          />
         </template>
 
         <template v-if="shoppingStore.currentListId">
@@ -1037,87 +920,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* ---- List Chip Bar ---- */
-/* `margin-bottom` steht hier statt als Bootstraps `.mb-3` im Template: `.mb-3`
-   ist bei Bootstrap `!important` und liesse sich vom Pinnwand-Aussehen nicht
-   mehr auf null ziehen. Der Wert ist identisch mit `.mb-3` (1rem). */
-.list-chip-bar {
-  background: var(--color-background-elevated);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-sm);
-  margin-bottom: 1rem;
-}
-.list-chip-container {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 2px;
-}
-.list-chip-container::-webkit-scrollbar {
-  display: none;
-}
-.list-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--color-background);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.list-chip:hover {
-  border-color: var(--color-primary);
-  color: var(--color-text-primary);
-}
-.list-chip.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-  font-weight: 600;
-}
-.list-chip.add-chip {
-  color: var(--color-text-secondary);
-  padding: 6px 12px;
-}
-.list-chip.add-chip:hover {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-.chip-edit-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  margin-left: 2px;
-  cursor: pointer;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 0.75rem;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-}
-.chip-edit-btn:hover {
-  opacity: 1;
-}
-.chip-shared {
-  margin-right: 2px;
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
 /* ---- Top add-bar ---- */
 .search-container {
   position: relative;
@@ -1662,7 +1464,8 @@ onUnmounted(() => {
    Wort der Normalfall.
 
    Die Papierhuelle selbst (`.sheet`, `.list-chip-bar` samt Kindern) lebt
-   in `components/LongSheet.vue` — geteilt mit
+   in `components/LongSheet.vue`, die Chip-Leiste selbst in
+   `components/ListChipBar.vue` — geteilt mit
    Packliste und To-do. Was hier unten steht, ist bewusst NICHT umgezogen: die
    Zeilen. `ListItemRow` (`:deep(.list-row)` & Co.) und `CategoryCombobox`
    werden weiterhin ausschliesslich innerhalb dieser View angefasst, verankert
