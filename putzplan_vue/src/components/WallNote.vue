@@ -47,6 +47,12 @@ import { useTearGesture } from '@/composables/useTearGesture'
 import { useDirectionPress, type PressDirection } from '@/composables/useDirectionPress'
 import { flyPoints } from '@/lib/pointsFlight'
 import { MINI_TEAR_TILT, noteTearTransform, tearTransform } from '@/lib/tearTransform'
+import {
+  LOOSE_DEAD_DIRECTIONS,
+  noteDirectionAction,
+  subtaskDeadDirections as subtaskDeadDirectionsOf,
+  subtaskDirectionAction,
+} from '@/lib/noteDirections'
 import { offerScrap } from '@/composables/useTornScrap'
 import WallDirectionMenu from './WallDirectionMenu.vue'
 import {
@@ -525,46 +531,26 @@ const isPressControl = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('.ear, .mini-ear') !== null
 
 /**
- * Die Belegung ist in `WallDirectionMenu` beschriftet und hier ausgeführt —
- * beide Listen müssen dieselbe Aussage machen. Drei Richtungen öffnen die
- * Dialoge vom Bearbeiten-Knopf; nur „unten" handelt sofort, weil es der
- * Schnellweg ist, den die Beschriftung lehren soll.
- *
- * **Projekte** haben keinen Kranz, also auch keine Beschriftung: „unten" öffnet
- * das Arbeitsfenster, die anderen drei tun **nichts** — eine Aktion ohne
- * Beschriftung wäre eine unsichtbare.
+ * Führt aus, was `noteDirectionAction` der Richtung zuordnet; die Belegung und
+ * ihre Begründung (Projekte, lose Zettel, unbewertet) stehen dort. Die
+ * Beschriftung in `WallDirectionMenu` muss dieselbe Aussage machen.
  */
-/**
- * Was am losen Zettel nichts tut: „verschieben" — eine erledigte Aufgabe wird
- * nicht verschoben (→ `onPressDirection`). Der Kranz lässt die Richtung
- * unbeschriftet, statt einen toten Eintrag anzubieten.
- */
-const LOOSE_DEAD_DIRECTIONS: readonly PressDirection[] = ['up']
-
 const onPressDirection = (direction: PressDirection) => {
   const subtask = pressedSubtask.value
   if (subtask) return onSubtaskDirection(subtask, direction)
   dialogSubtask.value = null
-  if (isProject.value) {
-    if (direction === 'down') openProjectWork()
-    return
-  }
-  if (direction === 'down') {
+  const action = noteDirectionAction(direction, {
+    isProject: isProject.value,
+    loose: props.loose,
+    unrated: unrated.value,
+  })
+  if (action === 'project-work') openProjectWork()
+  else if (action === 'tear') {
     const el = root.value
     if (el) void tearNote(el)
-    return
-  }
-  if (direction === 'up') {
-    // Ein loser Zettel ist erledigt, und „erledigt UND verschoben" darf nicht
-    // entstehen (→ `showPostpone` in `TaskEditModal.vue`). Erst anpinnen.
-    if (!props.loose) showPostponeModal.value = true
-  } else if (direction === 'left') showAssignmentModal.value = true
-  // Unbewertet gibt es keine Standardpunkte, von denen man abwiche: auch
-  // „rechts“ ist dann das erste Bewerten (→ `tearNote`).
-  else if (unrated.value) {
-    const el = root.value
-    if (el) void tearNote(el)
-  } else showCompletionModal.value = true
+  } else if (action === 'postpone') showPostponeModal.value = true
+  else if (action === 'assign') showAssignmentModal.value = true
+  else if (action === 'complete') showCompletionModal.value = true
 }
 
 // --- Kranz an einem Zettelchen -----------------------------------------------
@@ -595,28 +581,26 @@ const miniElement = (subtaskId: string) =>
  */
 const SUBTASK_LINES: Partial<Record<PressDirection, string[]>> = { up: ['bearbeiten'] }
 
-/** Was am Zettelchen nichts tut: abgehakt ist es fertig, eine Checkliste hat keine Punkte. */
-const subtaskDeadDirections = (subtask: Task): PressDirection[] => {
-  if (tracksProgress.value && subtask.completed) return ['down', 'right']
-  if (subtask.subtask_points_mode === 'checklist') return ['right']
-  return []
-}
+/** Was am Zettelchen nichts tut (→ `subtaskDeadDirections` in `lib/noteDirections`). */
+const subtaskDeadDirections = (subtask: Task): PressDirection[] =>
+  subtaskDeadDirectionsOf(subtask, tracksProgress.value)
 
+/** Führt aus, was `subtaskDirectionAction` der Richtung am Zettelchen zuordnet. */
 const onSubtaskDirection = (subtask: Task, direction: PressDirection) => {
-  if (subtaskDeadDirections(subtask).includes(direction)) return
-  if (direction === 'up') {
+  const action = subtaskDirectionAction(direction, subtask, tracksProgress.value)
+  if (action === 'none') return
+  if (action === 'edit') {
     editSubtaskId.value = subtask.task_id
     showSubtaskManagementModal.value = true
     return
   }
-  const el = miniElement(subtask.task_id)
-  if (direction === 'down' || (direction === 'right' && isUnrated(subtask))) {
-    // Unbewertet gibt es keine Standardpunkte, von denen man abwiche (wie am Zettel).
+  if (action === 'tear') {
+    const el = miniElement(subtask.task_id)
     if (el) void tearSubtask(subtask.task_id, el)
     return
   }
   dialogSubtask.value = subtask
-  if (direction === 'left') showAssignmentModal.value = true
+  if (action === 'assign') showAssignmentModal.value = true
   else showCompletionModal.value = true
 }
 
