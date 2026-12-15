@@ -12,9 +12,22 @@ import {
   normalizeCategoryName,
   orphanSortOrder,
 } from '@/lib/categoryOrder'
+import {
+  decrementPatch,
+  importRows,
+  importSources,
+  incrementPatch,
+  quantityPatch,
+} from '@/lib/checklistRules'
+import {
+  mergeLoadedCategories,
+  preferRealRows,
+  rowsInCategory,
+  suggestCategory,
+} from '@/lib/listCategories'
+import { createListCategorySync } from '@/lib/listCategorySync'
 import { createMutationQueue } from '@/lib/mutationQueue'
 import { keepPendingLocal } from '@/lib/rowMerge'
-import { pendingCategoryIds } from '@/lib/queueRetry'
 import { withStatus } from '@/lib/networkError'
 import { legacyListsBelong, queueOwner } from '@/lib/queueStorage'
 import { supabase } from '@/lib/supabase'
@@ -106,6 +119,14 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
       successToast: labels.syncSuccess,
     })
 
+    // Kategorie-Mutationen und Realtime der Kategorientabelle: gemeinsam mit dem Einkauf.
+    const categorySync = createListCategorySync({
+      table: categoriesTable,
+      categories,
+      queue,
+      householdId: () => useHouseholdStore().currentHousehold!.household_id,
+    })
+
     const hasPendingMutations = queue.hasPending
     /** Für die Warnung vor dem Abmelden: wie viel noch nicht beim Server ist. */
     const pendingMutationCount = computed(() => queue.queue.value.length)
@@ -133,23 +154,11 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
      */
     const currentListCategories = computed<CategoryRow[]>(() => {
       if (!currentListId.value) return []
-      const sorted = categories.value
-        .filter((c) => c.list_id === currentListId.value)
-        .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
-
-      const byKey = new Map<string, CategoryRow>()
-      for (const row of sorted) {
-        const key = normalizeCategoryName(row.name)
-        const seen = byKey.get(key)
-        if (!seen) {
-          byKey.set(key, row)
-          continue
-        }
-        if (seen.category_id.startsWith('temp_') && !row.category_id.startsWith('temp_')) {
-          byKey.set(key, row)
-        }
-      }
-      return sorted.filter((row) => byKey.get(normalizeCategoryName(row.name)) === row)
+      return preferRealRows(
+        categories.value
+          .filter((c) => c.list_id === currentListId.value)
+          .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+      )
     })
 
     /** Vorschläge für die Kategorie-Combobox: eigene Liste zuerst, fremde mit Herkunft. */
@@ -243,114 +252,9 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
       items.value = items.value.filter((i) => i.item_id !== itemId)
     }
 
-    /**
-     * Nach dem Sync die optimistische Kategorienzeile durch die echte ersetzen
-     * und alle noch wartenden Mutationen auf die neue ID umbiegen.
-     *
-     * Der Name bleibt der lokale: offline anlegen ("Bad") und sofort
-     * umbenennen ("Badezimmer") erzeugt ein `update`, das noch in der
-     * Warteschlange wartet, während der Server hier mit dem alten Namen
-     * ("Bad") antwortet. Übernähmen wir `real.name`, würde die Zeile kurz
-     * auf "Bad" zurückspringen, bis das wartende Update durchläuft — die
-     * Einträge tragen aber schon "Badezimmer". Also den lokalen Namen halten,
-     * falls es die temp-Zeile noch gibt.
-     *
-     * Gibt es die temp-Zeile lokal nicht mehr, hat der Nutzer sie offline
-     * schon wieder gelöscht — das `delete` wartet noch in der Warteschlange,
-     * weil es erst nach diesem `create` drankommt. Dann darf die echte Zeile
-     * nicht in `categories.value` landen (sie wäre sofort wieder sichtbar,
-     * bis der nächste Neuabgleich sie entfernt); nur die Warteschlange wird
-     * umgebogen, damit das wartende `delete` die echte ID statt der temp-ID trifft.
-     */
-    const reconcileTempCategory = (temp: string, real: CategoryRow) => {
-      const localRow = categories.value.find((c) => c.category_id === temp)
-
-      if (localRow) {
-        const merged = { ...real, name: localRow.name ?? real.name }
-        const realExists = categories.value.some((c) => c.category_id === real.category_id)
-        categories.value = categories.value.filter(
-          (c) => c.category_id !== temp && (!realExists || c.category_id !== real.category_id),
-        )
-        categories.value.push(merged)
-      }
-
-      queue.rewrite((m) => {
-        if (m.payload.categoryId === temp) m.payload.categoryId = real.category_id
-      })
-    }
-
     // ==========================================================================
     // Queue-Verarbeitung
     // ==========================================================================
-
-    /**
-     * Kategorien-Mutationen. Ein Verstoß gegen die Namens-Eindeutigkeit gilt als
-     * Erfolg: Es gibt die Kategorie bereits (zweites Gerät, doppelter Offline-Sync),
-     * also still mit der bestehenden Zeile verschmelzen statt zu meckern.
-     */
-    const processCategoryMutation = async (m: PendingMutation): Promise<boolean> => {
-      const householdStore = useHouseholdStore()
-      const { categoryId, tempCategoryId } = m.payload
-
-      if (m.operation === 'create') {
-        const listId = m.payload.listId!
-        const name = m.payload.name!
-        const { data, error, status } = await supabase
-          .from(categoriesTable)
-          .insert({
-            household_id: householdStore.currentHousehold!.household_id,
-            list_id: listId,
-            name,
-            sort_order: m.payload.sortOrder ?? 0,
-          })
-          .select()
-          .single()
-
-        if (error) {
-          if (error.code !== '23505') throw withStatus(error, status)
-          const { data: existing } = await supabase
-            .from(categoriesTable)
-            .select('*')
-            .eq('list_id', listId)
-            .ilike('name', name)
-            .single()
-          if (existing && tempCategoryId) reconcileTempCategory(tempCategoryId, existing)
-          return true
-        }
-
-        if (tempCategoryId && data) reconcileTempCategory(tempCategoryId, data)
-        return true
-      }
-
-      if (m.operation === 'update') {
-        const { error, status } = await supabase
-          .from(categoriesTable)
-          .update(m.payload.updates!)
-          .eq('category_id', categoryId!)
-        if (error && error.code !== '23505') throw withStatus(error, status)
-        if (error) {
-          // Der neue Name gehört schon einer anderen Zeile dieser Liste:
-          // verschmelzen. Die Einträge folgen dem Namen über ihre eigenen
-          // wartenden Mutationen; die umbenannte Zeile bliebe sonst auf dem
-          // Server unter dem alten Namen stehen und käme beim Neuabgleich als
-          // leere Kategorie zurück.
-          const { error: deleteError, status: deleteStatus } = await supabase
-            .from(categoriesTable)
-            .delete()
-            .eq('category_id', categoryId!)
-          if (deleteError) throw withStatus(deleteError, deleteStatus)
-          categories.value = categories.value.filter((c) => c.category_id !== categoryId)
-        }
-        return true
-      }
-
-      const { error, status } = await supabase
-        .from(categoriesTable)
-        .delete()
-        .eq('category_id', categoryId!)
-      if (error) throw withStatus(error, status)
-      return true
-    }
 
     /**
      * Eine wartende Mutation ausführen. `false` heißt „liegen lassen, kein
@@ -365,7 +269,7 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         // Warteschlange und ist noch nicht durch. Liegen lassen — das Anlegen
         // biegt die ID gleich um.
         if (m.payload.categoryId?.startsWith('temp_')) return false
-        return await processCategoryMutation(m)
+        return await categorySync.processCategoryMutation(m)
       }
 
       if (m.operation === 'update') {
@@ -649,16 +553,11 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         // Noch nicht synchronisierte Zeilen überleben den Neuabgleich, und
         // eine wartende Umbenennung oder Löschung wird nicht vom Serverstand
         // überschrieben.
-        const pending = categories.value.filter((c) => c.category_id.startsWith('temp_'))
-        categories.value = [
-          ...keepPendingLocal(
-            (data ?? []) as CategoryRow[],
-            categories.value,
-            pendingCategoryIds(queue.queue.value),
-            (c) => c.category_id,
-          ),
-          ...pending,
-        ]
+        categories.value = mergeLoadedCategories(
+          (data ?? []) as CategoryRow[],
+          categories.value,
+          queue.queue.value,
+        )
       } catch (error) {
         console.error(`Error loading ${categoriesTable}:`, error)
       }
@@ -683,12 +582,8 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
     }
 
     /** Einträge der aktuellen Liste mit diesem Kategorienamen — erledigte eingeschlossen. */
-    const itemsInCategory = (category: string) => {
-      const key = normalizeCategoryName(category)
-      return items.value.filter(
-        (i) => i.list_id === currentListId.value && normalizeCategoryName(i.category ?? '') === key,
-      )
-    }
+    const itemsInCategory = (category: string) =>
+      rowsInCategory(items.value, currentListId.value, category)
 
     /**
      * Kategorie anlegen, optional mit Einträgen, die im selben Zug umgehängt
@@ -875,43 +770,15 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
      * desselben Namens in der aktuellen Liste, sonst in den übrigen Listen des
      * Haushalts, sonst keiner.
      */
-    const suggestCategoryFor = (itemName: string): string | null => {
-      const key = normalizeCategoryName(itemName)
-      if (!key) return null
-
-      const matches = items.value
-        .filter((i) => normalizeCategoryName(i.name) === key && i.category)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-
-      const inCurrentList = matches.find((i) => i.list_id === currentListId.value)
-      return (inCurrentList ?? matches[0])?.category ?? null
-    }
+    const suggestCategoryFor = (itemName: string): string | null =>
+      suggestCategory(items.value, itemName, currentListId.value, (i) => i.created_at)
 
     /**
      * Fremde Listen, die Einträge mit diesem Kategorienamen haben. Neueste
      * Liste zuerst.
      */
-    const importSourcesFor = (name: string): ImportSource[] => {
-      const key = normalizeCategoryName(name)
-      if (!key) return []
-
-      const listById = new Map(lists.value.map((l) => [l.list_id, l]))
-      const counts = new Map<string, number>()
-
-      for (const item of items.value) {
-        if (item.list_id === currentListId.value) continue
-        if (normalizeCategoryName(item.category ?? '') !== key) continue
-        if (!listById.has(item.list_id)) continue
-        counts.set(item.list_id, (counts.get(item.list_id) ?? 0) + 1)
-      }
-
-      return [...counts.entries()]
-        .filter(([, count]) => count > 0)
-        .map(([listId, count]) => ({ listId, listName: listById.get(listId)!.name, count }))
-        .sort((a, b) =>
-          listById.get(b.listId)!.created_at.localeCompare(listById.get(a.listId)!.created_at),
-        )
-    }
+    const importSourcesFor = (name: string): ImportSource[] =>
+      importSources(items.value, lists.value, currentListId.value, name)
 
     /** Source items for an import candidate (used by the confirmation modal). */
     const importPreview = (sourceListId: string, category: string): ChecklistItem[] => {
@@ -949,26 +816,14 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
           .find((c) => !!c && normalizeCategoryName(c) === normalizeCategoryName(requestedLabel))
       const finalLabel = existingLabel ?? canonicalCategoryName(requestedLabel)
 
-      const existingNames = new Set(
-        currentListItems.value
-          .filter(
-            (i) =>
-              normalizeCategoryName(i.category ?? '') === normalizeCategoryName(requestedLabel),
-          )
-          .map((i) => normalizeCategoryName(i.name)),
-      )
-
-      const rows = source
-        .filter((i) => !existingNames.has(normalizeCategoryName(i.name)))
-        .map((i) => ({
-          list_id: target,
-          name: i.name,
-          category: finalLabel,
-          quantity: i.quantity,
-          packed_count: 0,
-          packed: false,
-          created_by: authStore.user!.id,
-        }))
+      const rows = importRows({
+        source,
+        targetItems: currentListItems.value,
+        requestedLabel,
+        label: finalLabel,
+        listId: target,
+        createdBy: authStore.user.id,
+      })
 
       if (rows.length === 0) {
         toastStore.showToast('Alle Einträge bereits vorhanden', 'info', 2000)
@@ -1066,22 +921,12 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
 
     /** Stepper [＋]: +1 progress; hitting full auto-marks done (never demotes). */
     const incrementPacked = async (itemId: string) => {
-      await patchItem(itemId, (item) => {
-        if (item.packed_count >= item.quantity) return null
-        const packed_count = item.packed_count + 1
-        const packed = packed_count >= item.quantity ? true : item.packed
-        return { packed_count, packed }
-      })
+      await patchItem(itemId, incrementPatch)
     }
 
     /** Stepper [–]: -1 progress; dropping below full takes "done" back. */
     const decrementPacked = async (itemId: string) => {
-      await patchItem(itemId, (item) => {
-        if (item.packed_count <= 0) return null
-        const packed_count = item.packed_count - 1
-        // After a decrement the count is always below quantity → no longer done.
-        return { packed_count, packed: false }
-      })
+      await patchItem(itemId, decrementPatch)
     }
 
     /**
@@ -1100,11 +945,7 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         if (patch.category !== undefined) {
           next.category = canonicalCategoryName(patch.category)
         }
-        if (patch.quantity !== undefined) {
-          const qty = Math.max(1, Math.floor(patch.quantity) || 1)
-          next.quantity = qty
-          if (item.packed_count > qty) next.packed_count = qty
-        }
+        if (patch.quantity !== undefined) Object.assign(next, quantityPatch(item, patch.quantity))
         return next
       })
 
@@ -1351,27 +1192,12 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
             table: categoriesTable,
             filter: `household_id=eq.${householdId}`,
           },
-          (payload) => {
-            if (payload.eventType === 'INSERT') {
-              const row = payload.new as CategoryRow
-              if (!categories.value.some((c) => c.category_id === row.category_id)) {
-                categories.value.push(row)
-              }
-            }
-            if (payload.eventType === 'UPDATE') {
-              const row = payload.new as CategoryRow
-              const idx = categories.value.findIndex((c) => c.category_id === row.category_id)
-              if (idx !== -1) categories.value[idx] = row
-            }
-          },
+          categorySync.applyRealtimeChange,
         )
         .on(
           'postgres_changes',
           { event: 'DELETE', schema: 'public', table: categoriesTable },
-          (payload) => {
-            const row = payload.old as Pick<CategoryRow, 'category_id'>
-            categories.value = categories.value.filter((c) => c.category_id !== row.category_id)
-          },
+          categorySync.applyRealtimeDelete,
         )
         .subscribe()
     }
