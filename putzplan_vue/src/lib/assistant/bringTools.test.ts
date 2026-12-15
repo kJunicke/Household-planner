@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { BringList, BringParticipant, BringShare, BringThing } from '@/types/Bring'
 import { withCount } from '@/lib/bringRules'
-import type { ListToolStores } from './listTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { TaskToolStores } from './taskTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 /**
  * Zwei Mitbringlisten: „Grillen“ mit Salat (3 gebraucht, Sam bringt 1) und
@@ -135,19 +131,8 @@ function setup({ fail = false, failShare = false, guestLink = false } = {}) {
     },
   }
   const empty = { lists: [], items: [], categories: [], loadLists() {}, loadCategories() {} }
-  const registry = assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {
-      shopping: empty,
-      packing: empty,
-      todo: empty,
-      bring,
-      guestLinks,
-    } as unknown as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
+  const registry = testRegistry({
+    lists: { shopping: empty, packing: empty, todo: empty, bring, guestLinks },
   })
   /** Wer wie viel von einer Sache mitbringt. */
   const brings = (thingId: string) =>

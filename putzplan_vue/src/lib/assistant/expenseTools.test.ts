@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Pot, PotExpense, PotParticipant, PotRepayment } from '@/types/Pot'
 import { expenseShares, potBalances, wholeGroupCarriers, type ExpenseSplit } from '@/lib/potLedger'
 import { currentParticipants, wholeGroup } from '@/lib/potRules'
-import type { ExpenseToolStores } from './expenseTools'
-import type { ListToolStores } from './listTools'
-import type { NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 /** Wednesday, 25 November 2026, noon: the "today" of every test here. */
 const TODAY = new Date(2026, 10, 25, 12)
@@ -254,15 +249,7 @@ function fakePots(
 type FakePots = ReturnType<typeof fakePots>
 
 const execute = (store: FakePots, name: string, input: Record<string, unknown>) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: { pots: store, today: () => TODAY } as unknown as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+  testRegistry({ expenses: { pots: store, today: () => TODAY } }).execute(name, input)
 
 const URLAUB = { area: 'pot', potId: 'urlaub' } as const
 

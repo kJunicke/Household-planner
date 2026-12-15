@@ -1,24 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AppPage } from '@/lib/appNavigation'
-import type { ListToolStores } from './listTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 function registry() {
   const visited: AppPage[] = []
-  const tools = assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: (page) => visited.push(page),
-    currentUserId: () => 'me',
-  })
+  const tools = testRegistry({ goToPage: (page) => visited.push(page) })
   return { tools, visited }
 }
 

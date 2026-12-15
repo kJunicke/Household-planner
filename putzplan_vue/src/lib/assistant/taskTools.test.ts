@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Task } from '@/types/Task'
-import type { ListToolStores } from './listTools'
-import type { NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 /** Tuesday, 24 November 2026, noon: the "today" of every test here. */
 const TODAY = new Date(2026, 10, 24, 12)
@@ -134,18 +129,8 @@ function fakeStores(
 type Fakes = ReturnType<typeof fakeStores>
 
 const execute = (fakes: Fakes, name: string, input: Record<string, unknown>) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {
-      tasks: fakes.store,
-      household: fakes.household,
-      today: () => TODAY,
-    } as unknown as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
+  testRegistry({
+    tasks: { tasks: fakes.store, household: fakes.household, today: () => TODAY },
   }).execute(name, input)
 
 const WALL = { area: 'wall' } as const

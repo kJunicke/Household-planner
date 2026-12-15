@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ListToolStores } from './listTools'
 import { type NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 type Note = NotesToolStore['notes'][number]
 
@@ -45,16 +41,7 @@ const executeNotesTool = (
   store: ReturnType<typeof fakeStore>,
   name: string,
   input: Record<string, unknown>,
-) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: store as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+) => testRegistry({ notes: store }).execute(name, input)
 
 const contentOf = (store: ReturnType<typeof fakeStore>, id: string) =>
   store.notes.find((n) => n.note_id === id)?.content

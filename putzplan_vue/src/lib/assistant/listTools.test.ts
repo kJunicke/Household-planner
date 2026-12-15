@@ -3,11 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChecklistItem, ChecklistList } from '@/types/Checklist'
 import type { CategoryRow } from '@/types/CategoryRow'
 import type { ListToolStores, ChecklistToolStore } from './listTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 const key = (name: string) => name.trim().toLowerCase()
 
@@ -254,15 +250,7 @@ function setup(
     bring: { lists: [] },
     guestLinks,
   } as unknown as ListToolStores
-  const registry = assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: stores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  })
+  const registry = testRegistry({ lists: stores })
   return { todo, packing, shopping, run: registry.execute }
 }
 
