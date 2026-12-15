@@ -27,6 +27,7 @@ import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import ListAddBar from '@/components/ListAddBar.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
+import ListChipBar from '@/components/ListChipBar.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
 import { nameSuggestions } from '@/lib/nameSuggestions'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
@@ -475,43 +476,17 @@ onUnmounted(() => {
       <LongSheet :has-content="!!store.currentListId">
         <template #tabs>
           <!-- Listen Chip-Leiste -->
-          <div class="list-chip-bar">
-            <div class="list-chip-container">
-              <button
-                v-for="list in store.lists"
-                :key="list.list_id"
-                :class="[
-                  'list-chip',
-                  store.currentListId === list.list_id && 'active',
-                  flashed(list.list_id),
-                ]"
-                @click="store.currentListId = list.list_id"
-              >
-                <i
-                  v-if="!guest && guestShareStore.shareFor(shareKind, list.list_id)"
-                  class="bi bi-link-45deg chip-shared"
-                  title="Per Gastlink geteilt"
-                ></i>
-                <span>{{ list.name }}</span>
-                <button
-                  v-if="!guest"
-                  class="chip-edit-btn"
-                  @click.stop="openEditModal(list)"
-                  :title="`'${list.name}' bearbeiten`"
-                >
-                  <i class="bi bi-pencil"></i>
-                </button>
-              </button>
-              <button
-                v-if="!guest"
-                class="list-chip add-chip"
-                @click="openCreateList"
-                :title="labels.createListChipTitle"
-              >
-                <i class="bi bi-plus-lg"></i>
-              </button>
-            </div>
-          </div>
+          <ListChipBar
+            :lists="store.lists"
+            :current-list-id="store.currentListId"
+            :share-kind="shareKind"
+            :flash-class="flashed"
+            :create-title="labels.createListChipTitle"
+            :guest="guest"
+            @select="(id) => (store.currentListId = id)"
+            @edit="openEditModal"
+            @create="openCreateList"
+          />
         </template>
 
         <template v-if="store.currentListId">
@@ -914,94 +889,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* ---- List Chip Bar ---- */
-/* `margin-bottom` steht hier statt als Bootstraps `.mb-3` im Template (das
-   Template trug es bisher direkt): `.mb-3` ist bei Bootstrap `!important` und
-   liesse sich vom Pinnwand-Aussehen (LongSheet) nicht mehr auf
-   -6px ziehen. Wert identisch mit dem bisherigen `.mb-3` (1rem). Genau das
-   Problem, das ShoppingView fuer sich selbst schon so geloest hatte. */
-.list-chip-bar {
-  background: var(--color-background-elevated);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-sm);
-  margin-bottom: 1rem;
-}
-
-.list-chip-container {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 2px;
-}
-
-.list-chip-container::-webkit-scrollbar {
-  display: none;
-}
-
-.list-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--color-background);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.list-chip:hover {
-  border-color: var(--color-primary);
-  color: var(--color-text-primary);
-}
-.list-chip.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-  font-weight: 600;
-}
-.list-chip.add-chip {
-  color: var(--color-text-secondary);
-  padding: 6px 12px;
-}
-.list-chip.add-chip:hover {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-
-.chip-edit-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  margin-left: 2px;
-  cursor: pointer;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 0.75rem;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-}
-.chip-edit-btn:hover {
-  opacity: 1;
-}
-.chip-shared {
-  margin-right: 2px;
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
 /* ---- Progress Header ---- */
 .progress-header {
   margin-bottom: var(--spacing-md);
