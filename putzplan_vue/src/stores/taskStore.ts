@@ -5,7 +5,6 @@ import type { Task, TaskCompletion, EnrichedCompletion } from '@/types/Task'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
 import { formatPostponeDate } from '@/lib/taskSchedule'
-import { drawProjectPhraseSlot, projectPhraseSlotOf } from '@/lib/projectPhrases'
 import { useHouseholdStore } from './householdStore'
 import { useAuthStore } from './authStore'
 import { useToastStore } from './toastStore'
@@ -24,13 +23,16 @@ import { collectKeysetPages } from '@/lib/keysetPages'
 import { onSessionEnd } from '@/lib/sessionEnd'
 import { findDuplicateTask, normalizeTaskTitle } from '@/lib/taskDuplicates'
 import { estimateCompletionPoints, isUnrated, newProjectWorkSubtask } from '@/lib/taskPoints'
-
-/**
- * Optimistische Completion: trägt eine Client-Kennung, weil die `completion_id`
- * erst vom Server kommt. Das INSERT-Echo aus Realtime ersetzt den Eintrag
- * darüber, statt ihn zu duplizieren.
- */
-type OptimisticCompletion = TaskCompletion & { clientMutationId: string }
+import { applyCompletion, completeTaskRequest, type RowSnapshot } from '@/lib/taskCompletion'
+import { applyStampTap, stampPatchOf, type StampSnapshot } from '@/lib/emphasisCycle'
+import {
+  compareNewestFirst,
+  enrichCompletions,
+  isOptimistic,
+  optimisticCompletionOf,
+} from '@/lib/completionHistory'
+import { applyListOp, completionInsertOp, taskEventOutcome } from '@/lib/taskRealtime'
+import { addProjectEffort, parentMapOf } from '@/lib/projectEffort'
 
 /**
  * Seitengröße beim Blättern durch `task_completions` = `max_rows` von
@@ -46,46 +48,6 @@ const COMPLETIONS_PAGE = 1000
  * schon". Kommt ein weiterer eindeutiger Schlüssel dazu, stimmt das nicht mehr.
  */
 const isDuplicateTitleError = (error: { code?: string }): boolean => error.code === '23505'
-
-const isOptimistic = (c: TaskCompletion | EnrichedCompletion): c is OptimisticCompletion =>
-  'clientMutationId' in c
-
-/**
- * Die Task-Felder, die eine Erledigung anfasst — und die ein Rückgängig zurückschreibt.
- *
- * `effort` steht hier nur für den gescheiterten Commit (`revert`): beim ersten
- * Bewerten setzt der optimistische Pfad die Standardpunkte mit, und ohne den
- * Schnappschuss bliebe die Aufgabe nach einem Netzfehler lokal bewertet,
- * serverseitig aber unbewertet. **Zurückkleben schreibt `effort` bewusst nicht
- * zurück** (→ `undoCompletion`): zurückgenommen wird die Erledigung, nicht die
- * Bewertung — gefragt wird einmal je Aufgabe.
- */
-type RowSnapshot = Pick<
-  Task,
-  | 'task_id'
-  | 'completed'
-  | 'last_completed_at'
-  | 'postponed_until'
-  | 'assigned_to'
-  | 'emphasis_level'
-  | 'effort'
->
-
-/**
- * Die Task-Felder, die ein **Stempeltipp** anfasst (→ `cycleEmphasisLevel`).
- *
- * Ein eigener Typ neben `RowSnapshot` und **nicht** dieselbe Liste: der Stempel fasst
- * `project_saying_index` an, eine Erledigung nie (Projekte verlieren ihren Nachdruck gar
- * nicht, → CONTEXT.md „Überstempeln"). Stünde die Spalte in `RowSnapshot`, führe sie
- * durch `undoCompletion` mit, das seine Felder einzeln zurückschreibt — und ein
- * Zurückkleben könnte einen Projektspruch überschreiben, der mit dieser Erledigung nichts
- * zu tun hatte.
- *
- * Umgekehrt MUSS der Spruch hier drinstehen: der Tipp, der den Stapel abräumt, ändert
- * **zwei** Werte. Rollte nur die Stufe zurück, stünde nach einem gescheiterten Schreiben
- * der alte Stapel mit dem neuen Spruch da — ein Zustand, den es serverseitig nie gab.
- */
-type StampSnapshot = Pick<Task, 'task_id' | 'emphasis_level' | 'project_saying_index'>
 
 /** Was „wieder dreckig" anfasst und bei einem Fehlschlag zurückgesetzt wird. */
 export type DirtySnapshot = Pick<Task, 'task_id' | 'completed' | 'postponed_until'>
@@ -336,69 +298,30 @@ export const useTaskStore = defineStore('tasks', () => {
           return null
         }
 
-        const snapshot: RowSnapshot[] = [snapshotOf(task)]
         taskTitle = task.title
-        touchedIds.push(task.task_id)
         const now = new Date().toISOString()
-
-        // Erstes Bewerten: die Standardpunkte gelten ab jetzt — lokal sofort,
-        // wie in der Edge Function im selben Schritt.
-        if (isUnrated(task) && standardPoints !== undefined) {
-          task.effort = standardPoints
-          rateNow = true
-        }
-
-        // Spiegelt die Edge Function:
-        // - Checklist-Subtask ohne expliziten Override wird abgehakt
-        // - sonst: tägliche Aufgaben bleiben ABSICHTLICH nicht abgeschlossen
-        const isChecklistSubtask =
-          task.parent_task_id !== null &&
-          task.subtask_points_mode === 'checklist' &&
-          effortOverride === undefined
-
-        if (isChecklistSubtask || task.task_type !== 'daily') {
-          task.completed = true
-        }
-        task.last_completed_at = now
-        // Verschiebung ist mit der Erledigung hinfällig (siehe Commit unten)
-        task.postponed_until = null
-        if (!task.assignment_permanent) {
-          task.assigned_to = null
-        }
-        // Überstempeln gilt für EINEN Durchlauf (→ CONTEXT.md, "Überstempeln").
-        // Spiegelt die Edge Function: zurückgesetzt wird beim Erledigen,
-        // sonst nie — auch bei täglichen Aufgaben. Ausgenommen sind allein
-        // Projekte: sie werden nie fertig, ihr Stapel bleibt stehen.
-        // Die Regel steht an ZWEI Stellen: hier und in complete-task. Sie
-        // greift bewusst nach dem EIGENEN task_type, nicht nach dem
-        // Elternknoten — Begründung im Glossar (CONTEXT.md, "Überstempeln").
-        // Wer eine ändert, ändert beide.
-        if (task.task_type !== 'project') {
-          task.emphasis_level = 0
-        }
-
-        // Die Edge Function setzt alle Subtasks eines Parents zurück
-        if (task.parent_task_id === null && !isChecklistSubtask) {
-          for (const subtask of tasks.value.filter((t) => t.parent_task_id === taskId)) {
-            snapshot.push(snapshotOf(subtask))
-            touchedIds.push(subtask.task_id)
-            subtask.completed = false
-          }
-        }
+        // Regeln und Schnappschuss: `applyCompletion` (spiegelt die Edge Function).
+        const { snapshot, rated } = applyCompletion(
+          task,
+          tasks.value.filter((t) => t.parent_task_id === taskId),
+          { effortOverride, standardPoints, now },
+        )
+        for (const row of snapshot) touchedIds.push(row.task_id)
+        rateNow = rated
 
         // Optimistische Completion — mit Client-Kennung, damit das
         // INSERT-Echo sie ersetzt statt sie zu duplizieren.
         const estimatedEffort = estimateCompletionEffort(task, { effortOverride })
-        const optimisticCompletion: OptimisticCompletion = {
-          clientMutationId,
-          completion_id: `optimistic-${clientMutationId}`,
-          task_id: taskId,
-          user_id: userId,
-          completed_at: now,
-          effort_override: estimatedEffort,
-          completion_note: completionNote?.trim() || null,
-        }
-        completions.value.push(optimisticCompletion)
+        completions.value.push(
+          optimisticCompletionOf({
+            clientMutationId,
+            taskId,
+            userId,
+            now,
+            effort: estimatedEffort,
+            completionNote,
+          }),
+        )
         householdStore.addOptimisticCompletion({
           clientMutationId,
           user_id: userId,
@@ -413,19 +336,8 @@ export const useTaskStore = defineStore('tasks', () => {
       },
 
       commit: async () => {
-        const payload: {
-          taskId: string
-          effortOverride?: number
-          completionNote?: string
-          standardPoints?: number
-        } = { taskId }
-
-        if (effortOverride !== undefined) payload.effortOverride = effortOverride
-        if (completionNote?.trim()) payload.completionNote = completionNote
-        if (rateNow) payload.standardPoints = standardPoints
-
         const { data, error } = await supabase.functions.invoke('complete-task', {
-          body: payload,
+          body: completeTaskRequest(taskId, options, rateNow),
         })
 
         if (error) {
@@ -534,17 +446,6 @@ export const useTaskStore = defineStore('tasks', () => {
     // Bewusst NICHT awaiten: die Rückmeldung hängt an der Aktion, nicht am Server.
     return applied
   }
-
-  /** Snapshot der optimistisch veränderten Task-Felder. */
-  const snapshotOf = (task: Task) => ({
-    task_id: task.task_id,
-    completed: task.completed,
-    last_completed_at: task.last_completed_at,
-    postponed_until: task.postponed_until,
-    assigned_to: task.assigned_to,
-    emphasis_level: task.emphasis_level,
-    effort: task.effort,
-  })
 
   /**
    * Schätzung des Punktwerts einer Erledigung (`estimateCompletionPoints`) mit
@@ -722,62 +623,21 @@ export const useTaskStore = defineStore('tasks', () => {
           console.error('Cannot cycle emphasis: task not in local state', taskId)
           return null
         }
-        // NICHT `snapshotOf`: das ist der Schnappschuss einer ERLEDIGUNG. Der
-        // Stempel fasst andere Felder an — siehe `StampSnapshot`.
-        const snapshot: StampSnapshot = {
-          task_id: task.task_id,
-          emphasis_level: task.emphasis_level,
-          project_saying_index: task.project_saying_index,
-        }
-
-        const next = ((task.emphasis_level + 1) % 3) as 0 | 1 | 2
-        task.emphasis_level = next
-
-        // ABRÄUMEN (2 → 0) DREHT DEN PROJEKTSPRUCH WEITER
-        // (→ CONTEXT.md, „Projektspruch").
-        //
-        // Genau dieser eine Übergang, und nur an einem PROJEKT: solange der
-        // Stapel wächst (0 → 1 → 2), bleibt der Untergrund liegen — die beiden
-        // oberen Lagen legen sich darüber, und ein Grundabdruck, der dabei das
-        // Wort wechselte, sähe aus wie ein zweiter, unverstandener Vorgang.
-        //
-        // Diese beiden Lagen tragen an einem Projekt seit dem 05.09.2026 ZWEI
-        // WEITERE PROJEKTSPRÜCHE, nicht WICHTIG und DRINGEND (hier stand bis
-        // dahin das Gegenteil). Sie werden nicht gespeichert, sondern aus dem
-        // Grundplatz abgeleitet (`projectPhraseStackOf`) — deshalb wechselt der
-        // eine Schreibvorgang unten den GANZEN Stapel auf einmal.
-        //
-        // Der neue Platz wird GEZOGEN und GESPEICHERT, nicht aus der
-        // Aufgaben-Kennung gerechnet: eine Ableitung wäre je Gerät gleich, aber
-        // eben auch je Abräumen gleich — der Spruch bliebe für immer derselbe.
-        // Deshalb hängt er an einer Spalte und nicht an einer Formel.
-        if (next === 0 && task.task_type === 'project') {
-          task.project_saying_index = drawProjectPhraseSlot(projectPhraseSlotOf(task))
-        }
-
-        return snapshot
+        // Automat und Projektspruch: `applyStampTap`.
+        return applyStampTap(task)
       },
 
       commit: async () => {
         const task = tasks.value.find((t) => t.task_id === taskId)
         if (!task) throw new Error('Task not found')
 
-        // `project_saying_index` steht nur im UPDATE, wenn die Zeile ein Projekt
-        // ist. An jeder anderen Aufgabe trägt die Spalte zwar einen gültigen Wert
-        // (NOT NULL mit Default), er bedeutet dort aber nichts — ihn bei jedem
-        // Stempeltipp mitzuschreiben hieße, eine Spalte anzufassen, die diese
-        // Aufgabe gar nicht benutzt.
+        // Welche Spalten: `stampPatchOf`.
         //
         // Gelesen wird der Wert aus dem AKTUELLEN lokalen Zustand, nicht aus einer
         // beim Tippen gemerkten Variablen: drei schnelle Taps stehen als drei
         // Commits in derselben Kette (`enqueue`), und jeder soll den Stand
         // schreiben, der dann gilt — nicht den, der beim eigenen Tap galt.
-        const patch: { emphasis_level: 0 | 1 | 2; project_saying_index?: number } = {
-          emphasis_level: task.emphasis_level,
-        }
-        if (task.task_type === 'project') {
-          patch.project_saying_index = task.project_saying_index
-        }
+        const patch = stampPatchOf(task)
 
         const { error } = await supabase.from('tasks').update(patch).eq('task_id', taskId)
 
@@ -1327,54 +1187,18 @@ export const useTaskStore = defineStore('tasks', () => {
         (payload) => {
           console.log('📡 Realtime tasks event:', payload)
 
-          // INSERT - Neuer Task wurde erstellt
-          if (payload.eventType === 'INSERT') {
-            const newTask = payload.new as Task
-            // Quick-Aufgaben kommen gleich gelöscht an; ohne diese Prüfung
-            // stünden sie als „Erledigt"-Zettel auf der Wand.
-            if (newTask.deleted_at) {
-              noteTaskChange(newTask.task_id, { kind: 'remove' })
-              return
-            }
-            noteTaskChange(newTask.task_id, { kind: 'upsert', row: newTask })
-            // Nur hinzufügen wenn nicht schon vorhanden (Race Condition vermeiden)
-            if (!tasks.value.find((t) => t.task_id === newTask.task_id)) {
-              tasks.value.push(newTask)
-            }
-          }
-
-          // UPDATE - Task wurde geändert
-          if (payload.eventType === 'UPDATE') {
-            const updatedTask = payload.new as Task
-            // Löschen ist ein UPDATE auf `deleted_at`. Vor dem Echo-Schutz:
-            // eine gelöschte Zeile darf auch eine laufende Mutation nicht
-            // auf der Wand halten.
-            if (updatedTask.deleted_at) {
-              noteTaskChange(updatedTask.task_id, { kind: 'remove' })
-              tasks.value = tasks.value.filter((t) => t.task_id !== updatedTask.task_id)
-              return
-            }
-            // Echo-Schutz: eine Zeile, deren eigene Mutation gerade
-            // unterwegs ist, wird nicht überschrieben — sonst springt
-            // der optimistische Zustand kurz zurück.
-            if (isInFlight(updatedTask.task_id)) return
-            noteTaskChange(updatedTask.task_id, { kind: 'upsert', row: updatedTask })
-            const index = tasks.value.findIndex((t) => t.task_id === updatedTask.task_id)
-            if (index !== -1) {
-              tasks.value[index] = updatedTask
-            } else {
-              // Eine wiederhergestellte Aufgabe (`deleted_at` geleert) kommt als
-              // UPDATE einer Zeile, die hier fehlt.
-              tasks.value.push(updatedTask)
-            }
-          }
-
-          // DELETE - Task wurde gelöscht
-          if (payload.eventType === 'DELETE') {
-            const deletedTask = payload.old as Task
-            noteTaskChange(deletedTask.task_id, { kind: 'remove' })
-            tasks.value = tasks.value.filter((t) => t.task_id !== deletedTask.task_id)
-          }
+          // Entscheidung und Notiz für einen laufenden Ladevorgang: `taskEventOutcome`.
+          const { note, op } = taskEventOutcome(
+            tasks.value,
+            {
+              eventType: payload.eventType,
+              new: payload.new as Task,
+              old: payload.old as Pick<Task, 'task_id'>,
+            },
+            isInFlight,
+          )
+          if (note) noteTaskChange(note.id, note.change)
+          applyListOp(tasks, op, (t) => t.task_id)
         },
       )
       // Hartes DELETE ungefiltert: ohne REPLICA IDENTITY FULL trägt es nur den
@@ -1425,25 +1249,13 @@ export const useTaskStore = defineStore('tasks', () => {
             // falsche Zahl wäre teurer.
             refreshProjectEffortTotals()
 
-            if (completions.value.find((c) => c.completion_id === newCompletion.completion_id))
-              return
-
-            // Echo einer eigenen optimistischen Completion: die Prüfung
-            // auf completion_id greift hier nicht (die ID kommt erst vom
-            // Server), deshalb über task_id + user_id die optimistische
-            // Zeile ERSETZEN statt zu duplizieren.
-            const optimisticIndex = completions.value.findIndex(
-              (c) =>
-                isOptimistic(c) &&
-                c.task_id === newCompletion.task_id &&
-                c.user_id === newCompletion.user_id,
+            // Schon da, Echo der eigenen optimistischen Zeile oder neu:
+            // `completionInsertOp`.
+            applyListOp(
+              completions,
+              completionInsertOp(completions.value, newCompletion),
+              (c) => c.completion_id,
             )
-            if (optimisticIndex !== -1) {
-              completions.value[optimisticIndex] = newCompletion
-              return
-            }
-
-            completions.value.push(newCompletion)
           }
 
           // DELETE - Completion wurde gelöscht (sollte nicht vorkommen, aber für Vollständigkeit)
@@ -1609,58 +1421,16 @@ export const useTaskStore = defineStore('tasks', () => {
     }
     if (householdStore.currentHousehold?.household_id !== householdId) return []
 
-    // Neueste zuerst, wie es Historie und Übersicht erwarten. Gleichstand über
-    // den PK, damit die Reihenfolge nicht von der Seitengrenze abhängt.
-    data.sort((a, b) => {
-      const diff = Date.parse(b.completed_at) - Date.parse(a.completed_at)
-      if (diff !== 0) return diff
-      return a.completion_id < b.completion_id ? 1 : a.completion_id > b.completion_id ? -1 : 0
-    })
+    // Neueste zuerst (`compareNewestFirst`), erst nach dem Blättern.
+    data.sort(compareNewestFirst)
 
-    // Filtere auf aktuellen Household
-    const filteredData = data.filter((completion) => {
-      const taskData = Array.isArray(completion.tasks) ? completion.tasks[0] : completion.tasks
-      return taskData?.household_id === householdStore.currentHousehold?.household_id
-    })
-
-    // Enriche mit display_name via Frontend-Matching
-    // user_id → householdMembers (bereits im Store geladen)
-    const enriched = filteredData.map((completion) => {
-      const taskData = Array.isArray(completion.tasks) ? completion.tasks[0] : completion.tasks
-      const completionData = completion as typeof completion & {
-        effort_override: number
-        completion_note?: string | null
-        is_quick?: boolean
-      }
-
-      // Task-Titel: Bei Soft-Deleted Tasks ist deleted_at gesetzt
-      const isDeleted = (taskData as { deleted_at: string | null } | null)?.deleted_at !== null
-      const taskTitle = (taskData as { title: string } | null)?.title || 'Unbekannte Aufgabe'
-
-      return {
-        completion_id: completion.completion_id,
-        completed_at: completion.completed_at,
-        user_id: completion.user_id, // WICHTIG: user_id für Stats-Berechnung
-        task_id: completion.task_id, // WICHTIG: task_id für Effort-Lookup
-        effort_override: completionData.effort_override, // UNIFIED: ALWAYS set (Single Source of Truth)
-        completion_note: completionData.completion_note || null,
-        isDeleted, // NEU: Flag für gelöschte Tasks (UI kann Badge anzeigen)
-        isQuick: completionData.is_quick ?? false, // Quick-Aufgabe (nur Historie)
-        tasks: {
-          title: taskTitle,
-        },
-        household_members: {
-          display_name:
-            householdStore.householdMembers.find((m) => m.user_id === completion.user_id)
-              ?.display_name || 'Unbekannt',
-        },
-      }
-    })
+    // Nur Erledigungen dieses Haushalts, mit Aufgabentitel und Mitgliedsnamen.
+    const enriched = enrichCompletions(data, householdStore.householdMembers, householdId)
 
     console.log('Fetched completions:', enriched)
 
     // Store completions in state (for HistoryView reactive access)
-    completions.value = enriched as EnrichedCompletion[]
+    completions.value = enriched
 
     return enriched
   }
@@ -1712,64 +1482,6 @@ export const useTaskStore = defineStore('tasks', () => {
     // `completion_id`, die Wochenliste zieht es nicht nach.
     await householdStore.loadWeeklyCompletions({ force: true })
     if (!quiet) toastStore.showToast('Eintrag gelöscht', 'success', 3000)
-    return true
-  }
-
-  // DELETE ALL COMPLETIONS - Lösche alle Task-Completions für den aktuellen Haushalt
-  // Verwendet tasks-Join um nur completions des aktuellen Households zu löschen
-  const deleteAllCompletions = async () => {
-    const householdStore = useHouseholdStore()
-    const toastStore = useToastStore()
-
-    if (!householdStore.currentHousehold) {
-      console.warn('No current household, cannot delete completions')
-      return false
-    }
-
-    isLoading.value = true
-
-    // Erst alle task_ids des aktuellen Households holen
-    const { data: householdTasks, error: tasksError } = await supabase
-      .from('tasks')
-      .select('task_id')
-      .eq('household_id', householdStore.currentHousehold.household_id)
-
-    if (tasksError) {
-      console.error('Error fetching household tasks:', tasksError)
-      toastStore.showToast('Fehler beim Löschen der Historie', 'error')
-      isLoading.value = false
-      return false
-    }
-
-    const taskIds = householdTasks.map((t) => t.task_id)
-
-    if (taskIds.length === 0) {
-      console.warn('No tasks found for household')
-      isLoading.value = false
-      return true // Technisch erfolgreich, nur nichts zu löschen
-    }
-
-    // Dann alle completions für diese task_ids löschen
-    const { error } = await supabase.from('task_completions').delete().in('task_id', taskIds)
-
-    isLoading.value = false
-
-    if (error) {
-      console.error('Error deleting all completions:', error)
-      toastStore.showToast('Fehler beim Löschen der Historie', 'error')
-      return false
-    }
-
-    // Lokalen State aktualisieren
-    completions.value = []
-    // Mit der Historie fiele auch jedes Projekt-Abzeichen auf 0 — nach
-    // derselben Rechnung wie sonst, nicht durch Nullsetzen von Hand.
-    // Zweimal Vorsorge, zweimal ohne heutige Wirkung: `deleteAllCompletions`
-    // hat aktuell **gar keinen Aufrufer** (nur Definition und Export), und
-    // selbst mit einem träfe hier dieselbe Sperre wie bei
-    // `deleteCompletion` — es sei denn, der Aufrufer säße auf der Wand.
-    refreshProjectEffortTotals()
-    toastStore.showToast('Historie gelöscht', 'success', 3000)
     return true
   }
 
@@ -1837,10 +1549,7 @@ export const useTaskStore = defineStore('tasks', () => {
       return
     }
 
-    const parentOf = new Map<string, string>()
-    for (const row of (subtaskRows ?? []) as Pick<Task, 'task_id' | 'parent_task_id'>[]) {
-      if (row.parent_task_id) parentOf.set(row.task_id, row.parent_task_id)
-    }
+    const parentOf = parentMapOf((subtaskRows ?? []) as Pick<Task, 'task_id' | 'parent_task_id'>[])
 
     const subtaskIds = [...parentOf.keys()]
     const totals: Record<string, number> = {}
@@ -1894,11 +1603,7 @@ export const useTaskStore = defineStore('tasks', () => {
       }
       if (!isLatest()) return
 
-      for (const row of rows) {
-        const parentId = parentOf.get(row.task_id)
-        if (!parentId) continue
-        totals[parentId] = (totals[parentId] ?? 0) + (row.effort_override ?? 0)
-      }
+      addProjectEffort(totals, parentOf, rows)
     }
 
     if (!isLatest()) return
@@ -1988,7 +1693,6 @@ export const useTaskStore = defineStore('tasks', () => {
     assignTask,
     fetchCompletions,
     deleteCompletion,
-    deleteAllCompletions,
     // Subtasks
     getSubtasks,
     estimateCompletionEffort,

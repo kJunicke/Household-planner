@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ListToolStores } from './listTools'
 import { type NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 type Note = NotesToolStore['notes'][number]
 
 /** A stand-in for the notes store; `fail` makes every write report failure, as the real store does when logged out. */
 function fakeStore(notes: Partial<Note>[] = [], { fail = false } = {}) {
   const store = {
-    notes: notes.map((n) => ({ created_at: '2026-11-01T10:00:00Z', created_by: 'me', ...n }) as Note),
+    notes: notes.map(
+      (n) => ({ created_at: '2026-11-01T10:00:00Z', created_by: 'me', ...n }) as Note,
+    ),
     loadNotes: async () => {},
     createNote: async (content: string) => {
       if (fail) return null
@@ -43,16 +41,7 @@ const executeNotesTool = (
   store: ReturnType<typeof fakeStore>,
   name: string,
   input: Record<string, unknown>,
-) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: store as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+) => testRegistry({ notes: store }).execute(name, input)
 
 const contentOf = (store: ReturnType<typeof fakeStore>, id: string) =>
   store.notes.find((n) => n.note_id === id)?.content
@@ -208,6 +197,10 @@ describe('delete_note', () => {
   it('deletes nothing itself but lays a card naming the note by its beginning', async () => {
     const store = fakeStore(notes())
     const outcome = await executeNotesTool(store, 'delete_note', { note_id: 'n1' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Notiz „Handwerker“')
     expect(store.notes).toHaveLength(1)
   })

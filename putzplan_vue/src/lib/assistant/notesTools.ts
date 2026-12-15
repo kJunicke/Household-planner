@@ -10,7 +10,8 @@
 import type { useNotesStore } from '@/stores/notesStore'
 import { NOTE_CONTENT_MAX_LENGTH } from '@/lib/limits'
 import { noteTitle } from './overview'
-import { undoAll, type AssistantTool, type Change, type ToolOutcome } from './tools'
+import { askToDelete, error, oneChange, QUIET } from './toolKit'
+import type { AssistantTool, Change, ToolOutcome } from './tools'
 
 /**
  * Der Teil des notesStore, den die Werkzeuge brauchen. Hereingereicht statt
@@ -21,31 +22,18 @@ export type NotesToolStore = Pick<
   'notes' | 'createNote' | 'updateNote' | 'deleteNote' | 'restoreNote'
 >
 
-const QUIET = { quiet: true }
 const PAGE = { area: 'notes' } as const
 
 /** Ein Ergebnis aus genau einer rücknehmbaren Änderung an einer Notiz. */
-function changedNote(id: string, result: string, change: Change): ToolOutcome {
-  return {
-    result,
-    summary: change.summary,
-    undo: undoAll([change.undo]),
-    changed: [{ id, page: PAGE }],
-    changes: [change],
-  }
-}
+const changedNote = (id: string, result: string, change: Change) =>
+  oneChange(result, change, { id, page: PAGE })
 
 type Note = NotesToolStore['notes'][number]
 
 /** Die Notiz zu `input.note_id`, oder das Fehlerergebnis für Claude. */
 function findNote(store: NotesToolStore, input: Record<string, unknown>): Note | ToolOutcome {
   const id = String(input.note_id ?? '')
-  return (
-    store.notes.find((n) => n.note_id === id) ?? {
-      result: `Unbekannte note_id ${id}`,
-      isError: true,
-    }
-  )
+  return store.notes.find((n) => n.note_id === id) ?? error(`Unbekannte note_id ${id}`)
 }
 
 function readNote(store: NotesToolStore, input: Record<string, unknown>): ToolOutcome {
@@ -56,12 +44,11 @@ function readNote(store: NotesToolStore, input: Record<string, unknown>): ToolOu
 
 async function createNote(store: NotesToolStore, input: Record<string, unknown>) {
   const content = String(input.content ?? '').trim()
-  if (!content) return { result: 'Die Notiz ist leer', isError: true }
+  if (!content) return error('Die Notiz ist leer')
   const note = await store.createNote(content, QUIET)
   if (!note) {
     return {
-      result: 'Notiz nicht angelegt',
-      isError: true,
+      ...error('Notiz nicht angelegt'),
       summary: `✗ Notiz nicht angelegt: ${noteTitle(content)}`,
     }
   }
@@ -88,12 +75,11 @@ async function editNote(
   const id = note.note_id
   const previous = note.content
   if (content.length > NOTE_CONTENT_MAX_LENGTH) {
-    return { result: `Zu lang: höchstens ${NOTE_CONTENT_MAX_LENGTH} Zeichen`, isError: true }
+    return error(`Zu lang: höchstens ${NOTE_CONTENT_MAX_LENGTH} Zeichen`)
   }
   if (!(await store.updateNote(id, content, QUIET))) {
     return {
-      result: 'Notiz nicht geändert',
-      isError: true,
+      ...error('Notiz nicht geändert'),
       summary: `✗ nicht ${verb}: ${noteTitle(previous)}`,
     }
   }
@@ -109,7 +95,7 @@ async function appendToNote(store: NotesToolStore, input: Record<string, unknown
   const note = findNote(store, input)
   if (!('note_id' in note)) return note
   const text = String(input.text ?? '').trim()
-  if (!text) return { result: 'Kein Text zum Ergänzen', isError: true }
+  if (!text) return error('Kein Text zum Ergänzen')
   return editNote(store, note, `${note.content.trimEnd()}\n${text}`, 'ergänzt')
 }
 
@@ -117,8 +103,7 @@ async function rewriteNote(store: NotesToolStore, input: Record<string, unknown>
   const note = findNote(store, input)
   if (!('note_id' in note)) return note
   const content = String(input.content ?? '').trim()
-  if (!content)
-    return { result: 'Die Notiz wäre leer; zum Löschen gibt es delete_note', isError: true }
+  if (!content) return error('Die Notiz wäre leer; zum Löschen gibt es delete_note')
   return editNote(store, note, content, 'umgeschrieben')
 }
 
@@ -139,33 +124,29 @@ function deleteNote(
   const note = { ...found }
   const title = noteTitle(note.content)
   const someoneElses = note.created_by !== currentUserId()
-  return {
-    result: 'Wartet auf die Bestätigung des Nutzers.',
-    deleteCard: {
-      what: someoneElses
-        ? `Notiz „${title}“ von einem anderen Mitglied; mit Rückgängig käme sie unter deinem Namen zurück`
-        : `Notiz „${title}“`,
-      confirm: async () => {
-        if (!(await store.deleteNote(note.note_id, QUIET))) {
-          return {
-            result: 'Nichts gelöscht.',
-            isError: true,
-            summary: `✗ Notiz nicht gelöscht: ${title}`,
-          }
-        }
-        const change: Change = {
-          summary: `✓ Notiz gelöscht: ${title}`,
-          undo: async () => !!(await store.restoreNote(note)),
-        }
+  return askToDelete(
+    someoneElses
+      ? `Notiz „${title}“ von einem anderen Mitglied; mit Rückgängig käme sie unter deinem Namen zurück`
+      : `Notiz „${title}“`,
+    async () => {
+      if (!(await store.deleteNote(note.note_id, QUIET))) {
         return {
-          result: `Notiz gelöscht (id ${note.note_id}).`,
-          summary: change.summary,
-          undo: change.undo,
-          changes: [change],
+          ...error('Nichts gelöscht.'),
+          summary: `✗ Notiz nicht gelöscht: ${title}`,
         }
-      },
+      }
+      const change: Change = {
+        summary: `✓ Notiz gelöscht: ${title}`,
+        undo: async () => !!(await store.restoreNote(note)),
+      }
+      return {
+        result: `Notiz gelöscht (id ${note.note_id}).`,
+        summary: change.summary,
+        undo: change.undo,
+        changes: [change],
+      }
     },
-  }
+  )
 }
 
 const NOTE_ID = { type: 'string', description: 'ID der Notiz aus der Übersicht' }

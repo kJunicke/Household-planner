@@ -1,24 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ListToolStores } from './listTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { NotesToolStore } from './notesTools'
-import type { PotToolStores } from './potTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools, undoFailedText, undoneNote } from './tools'
+import { testRegistry } from './testRegistry'
+import { undoFailedText, undoneNote } from './tools'
 
-const registry = () =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    pots: {} as PotToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  })
+const registry = () => testRegistry()
 
 describe('the tool registry', () => {
   it('describes every tool for Claude as plain JSON: name, description, input schema', () => {
@@ -88,6 +73,25 @@ describe('the tool registry', () => {
     }
   })
 
+  // Die Definitionen sind der Vertrag mit Claude: jedes Wort, jede Reihenfolge
+  // zählt. Der Schnappschuss hält den Text fest, den der Client schickt; ändert
+  // er sich, war das gewollt (`npx vitest run -u`) oder ein Versehen.
+  it('sends Claude exactly the definitions it sent before', () => {
+    expect(JSON.stringify(registry().definitions, null, 2)).toMatchSnapshot()
+  })
+
+  // Dieselben Grenzen wie in der Edge Function `assistant` (supabase/functions/assistant/index.ts).
+  it('stays within the limits the edge function checks', () => {
+    const { definitions } = registry()
+    expect(definitions.length).toBeLessThanOrEqual(64)
+    expect(JSON.stringify(definitions).length).toBeLessThanOrEqual(64_000)
+    expect(new Set(definitions.map((t) => t.name)).size).toBe(definitions.length)
+    for (const { name, description } of definitions) {
+      expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/)
+      expect(description.length).toBeLessThanOrEqual(2_000)
+    }
+  })
+
   it('the check-off tool no longer offers itself for clearing a list', () => {
     const markTool = registry().definitions.find((t) => t.name === 'mark_shopping_items_purchased')
     expect(markTool!.description).not.toMatch(/leeren/i)
@@ -122,7 +126,11 @@ describe('the note on what was taken back', () => {
     expect(
       undoneNote([
         { summary: '✓ neuer Topf: Kino', undo: async () => true },
-        { summary: '✓ gelöscht: Topf „Ski“', undo: async () => true, undone: () => 'Ski ist wieder da' },
+        {
+          summary: '✓ gelöscht: Topf „Ski“',
+          undo: async () => true,
+          undone: () => 'Ski ist wieder da',
+        },
       ]),
     ).toBe(
       '(Inzwischen von mir per Rückgängig zurückgenommen: „neuer Topf: Kino“ gilt nicht mehr; ' +

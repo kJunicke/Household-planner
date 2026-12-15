@@ -53,7 +53,10 @@ describe('guestFailure', () => {
 
   it('erkennt ein Projekt, in dem die Anonymanmeldung aus ist', () => {
     expect(
-      guestFailure({ message: 'Anonymous sign-ins are disabled', code: 'anonymous_provider_disabled' }),
+      guestFailure({
+        message: 'Anonymous sign-ins are disabled',
+        code: 'anonymous_provider_disabled',
+      }),
     ).toBe('unavailable')
   })
 

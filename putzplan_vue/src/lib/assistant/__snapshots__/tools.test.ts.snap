@@ -1,0 +1,1373 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the tool registry > sends Claude exactly the definitions it sent before 1`] = `
+"[
+  {
+    "name": "read_shopping_list",
+    "description": "Zeigt, was auf einer Einkaufsliste steht: die offenen Artikel und die zuletzt gekauften, je mit ID. Nutze es für Fragen nach dem Inhalt und bevor du Artikel abhakst.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Einkaufsliste aus der Übersicht"
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "add_shopping_items",
+    "description": "Setzt Artikel auf eine Einkaufsliste. Ein schon gekaufter Artikel gleichen Namens wird wieder geöffnet statt doppelt angelegt; ein schon offener bleibt, wie er ist.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht. Nennt der Nutzer keine und gibt es mehr als eine Liste, frag nach, statt eine zu wählen."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Artikelname, kurz, im Singular wie auf einem Einkaufszettel"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Menge, Standard 1"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "list_id",
+        "items"
+      ]
+    }
+  },
+  {
+    "name": "update_shopping_items",
+    "description": "Ändert Artikel einer Einkaufsliste: Name, Menge oder Kategorie (einsortieren; leere Kategorie = ohne Kategorie). Nur die genannten Felder ändern sich. Eine neue Kategorie wird auf der Liste des Artikels angelegt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "item_id": {
+                "type": "string",
+                "description": "ID aus read_shopping_list"
+              },
+              "name": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "category": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    }
+  },
+  {
+    "name": "mark_shopping_items_purchased",
+    "description": "Hakt offene Artikel einer Einkaufsliste als gekauft ab. Nur für Einkaufslisten; Einträge von Pack- und To-do-Listen hakt check_checklist_entries ab.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "item_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs offener Artikel aus read_shopping_list. Passt der Name auf mehrere offene Artikel verschiedener Listen, frag nach, welcher gemeint ist."
+        }
+      },
+      "required": [
+        "item_ids"
+      ]
+    }
+  },
+  {
+    "name": "delete_shopping_items",
+    "description": "Löscht Artikel ganz von ihrer Einkaufsliste, z. B. bei „lösch den Zucker“ oder „der Zucker kann runter“. Gekauft ist etwas anderes: dafür mark_shopping_items_purchased. Vor dem Löschen zeigt die App dem Nutzer eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach, und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "item_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs der Artikel aus read_shopping_list. Passt der Name auf mehrere Artikel verschiedener Listen, frag nach, welcher gemeint ist."
+        }
+      },
+      "required": [
+        "item_ids"
+      ]
+    }
+  },
+  {
+    "name": "read_checklist",
+    "description": "Zeigt, was auf einer Packliste oder To-do-Liste steht: offene und erledigte Einträge je mit ID, Menge und Kategorie, dazu die Kategorien und die Notiz zur Liste. Nutze es für Fragen nach dem Inhalt und bevor du Einträge änderst, abhakst oder löschst.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Packliste oder To-do-Liste"
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "add_checklist_entries",
+    "description": "Setzt Einträge auf eine Packliste oder To-do-Liste. Ein offener Eintrag gleichen Namens bleibt, wie er ist. Eine genannte Kategorie, die es auf der Liste noch nicht gibt, wird angelegt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht. Ist nicht klar, welche Liste gemeint ist, frag nach."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name des Eintrags, kurz"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Menge, Standard 1"
+              },
+              "category": {
+                "type": "string",
+                "description": "Kategorie, optional"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "list_id",
+        "entries"
+      ]
+    }
+  },
+  {
+    "name": "update_checklist_entries",
+    "description": "Ändert Einträge auf Packlisten oder To-do-Listen: Name, Menge oder Kategorie (einsortieren; leere Kategorie = ohne Kategorie). Nur die genannten Felder ändern sich. Eine neue Kategorie wird angelegt. Eine Kategorie umbenennen ist etwas anderes: dafür rename_checklist_category, die Einträge ziehen dort von selbst mit.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "entry_id": {
+                "type": "string",
+                "description": "ID aus read_checklist"
+              },
+              "name": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "category": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "entry_id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "entries"
+      ]
+    }
+  },
+  {
+    "name": "check_checklist_entries",
+    "description": "Hakt Einträge auf Packlisten oder To-do-Listen ab (erledigt, gepackt), oder mit done: false öffnet es sie wieder. Nicht für Einkaufslisten (dafür mark_shopping_items_purchased).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "entry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs aus read_checklist. Passt der Name auf mehrere Einträge verschiedener Listen, frag nach."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "true = abhaken (Standard), false = wieder öffnen"
+        }
+      },
+      "required": [
+        "entry_ids"
+      ]
+    }
+  },
+  {
+    "name": "reset_checklist",
+    "description": "Setzt eine ganze Packliste oder To-do-Liste zurück („alle zurücksetzen“, „alles wieder auspacken“): jeder Eintrag wird wieder offen, nichts bleibt gepackt. Die Einträge bleiben auf der Liste.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht"
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_checklist_entries",
+    "description": "Löscht Einträge ganz von ihrer Packliste oder To-do-Liste. Abhaken ist etwas anderes: dafür check_checklist_entries. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "entry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs aus read_checklist"
+        }
+      },
+      "required": [
+        "entry_ids"
+      ]
+    }
+  },
+  {
+    "name": "create_list",
+    "description": "Legt eine neue Liste an: Einkaufsliste, Packliste, To-do-Liste oder Mitbringliste (wer bringt was zu einem Anlass mit).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "einkauf",
+            "packliste",
+            "todo",
+            "mitbringliste"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Name der Liste"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "copy_checklist",
+    "description": "Kopiert eine Packliste oder To-do-Liste unter neuem Namen, mit Kategorien und Einträgen, alle offen (z. B. „mach aus der Zelten-Liste eine Kopie für den Sommer“).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste, die kopiert wird"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name der Kopie"
+        }
+      },
+      "required": [
+        "list_id",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "rename_list",
+    "description": "Benennt eine Liste um: Einkaufsliste, Packliste, To-do-Liste oder Mitbringliste.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht"
+        },
+        "name": {
+          "type": "string",
+          "description": "Neuer Name"
+        }
+      },
+      "required": [
+        "list_id",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "set_list_note",
+    "description": "Ersetzt das Notizfeld einer Packliste, To-do-Liste oder Mitbringliste (die Notiz zur Liste, nicht die Seite Notizen). Zum Ergänzen erst mit read_checklist oder read_bring_list den bisherigen Text holen.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht"
+        },
+        "note": {
+          "type": "string",
+          "description": "Der ganze neue Text; leer löscht die Notiz"
+        }
+      },
+      "required": [
+        "list_id",
+        "note"
+      ]
+    }
+  },
+  {
+    "name": "delete_checklist",
+    "description": "Löscht eine ganze Packliste oder To-do-Liste mit allen Einträgen. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Liste aus der Übersicht"
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_shopping_list",
+    "description": "Löscht eine ganze Einkaufsliste mit allen Artikeln, offenen und gekauften. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Einkaufsliste aus der Übersicht"
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "create_checklist_category",
+    "description": "Legt auf einer Packliste oder To-do-Liste eine leere Kategorie an.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name der Kategorie"
+        }
+      },
+      "required": [
+        "list_id",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "rename_checklist_category",
+    "description": "Benennt eine Kategorie einer Packliste oder To-do-Liste um („benenn die Kategorie X in Y um“), ihre Einträge ziehen von selbst mit; verschiebe sie nicht vorher. Gibt es den neuen Namen schon, werden beide zusammengeführt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "description": "Bisheriger Name, wie in read_checklist"
+        },
+        "new_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "list_id",
+        "category",
+        "new_name"
+      ]
+    }
+  },
+  {
+    "name": "delete_checklist_category",
+    "description": "Löscht eine Kategorie einer Packliste oder To-do-Liste. Ihre Einträge bleiben ohne Kategorie stehen, außer with_entries ist true: dann gehen sie mit. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "description": "Name, wie in read_checklist"
+        },
+        "with_entries": {
+          "type": "boolean",
+          "description": "Nur true, wenn der Nutzer ausdrücklich auch die Einträge löschen will"
+        }
+      },
+      "required": [
+        "list_id",
+        "category"
+      ]
+    }
+  },
+  {
+    "name": "read_bring_list",
+    "description": "Zeigt eine Mitbringliste: was noch fehlt, was vollständig zugesagt ist und wer was mitbringt, je Sache mit ID, Mengen und Notizen, dazu die Notiz zur Liste. Nutze es für Fragen danach und bevor du etwas einträgst, änderst oder löschst.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach."
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "add_bring_things",
+    "description": "Setzt Sachen auf eine Mitbringliste (was für einen Anlass gebraucht wird und wer was mitbringt). Ohne i_bring und brought_by fehlt die Sache noch; mit i_bring bringt sie der Nutzer selbst mit („ich bringe zwei Kisten Wasser zum Grillen mit“), mit brought_by ein anderer Teilnehmer. Lies die Liste vorher mit read_bring_list: steht die Sache schon da, auch unter ähnlichem Namen, nimm set_bring_shares oder update_bring_things. Die Mitbringliste läuft auf Vertrauensbasis: jeder darf für jeden eintragen und ändern. Sagt der Nutzer, dass jemand anderes etwas mitbringt („Sam bringt Salat mit“), trag es für diesen Teilnehmer ein, mit dem Namen aus read_bring_list. Was jemand mitbringt, gehört als Anteil mit Notiz zu seiner Person, nicht in die Notiz für alle. Räumst du auf, indem du Sachen zusammenlegst, trag die Zusagen der anderen erst auf der neuen Sache ein, dann lösch die alte.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach."
+        },
+        "things": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Wie gesagt, nur ohne Zahl: „Kisten Wasser“"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Menge, Standard 1"
+              },
+              "i_bring": {
+                "type": "boolean",
+                "description": "true, wenn der Nutzer selbst sie mitbringt"
+              },
+              "brought_by": {
+                "type": "string",
+                "description": "Name des Teilnehmers, der sie mitbringt, wie in read_bring_list; leer = niemand oder der Nutzer selbst (dann i_bring)"
+              },
+              "note": {
+                "type": "string",
+                "description": "Notiz dazu, z. B. „vegan“; optional. Mit i_bring oder brought_by steht sie am Anteil dieser Person"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "list_id",
+        "things"
+      ]
+    }
+  },
+  {
+    "name": "set_bring_shares",
+    "description": "Ändert, was ein Teilnehmer von Sachen einer Mitbringliste mitbringt: Menge und Notiz zu seinem Anteil. Ohne person ist es der Nutzer, der fragt. Die Mitbringliste läuft auf Vertrauensbasis: jeder darf für jeden eintragen und ändern. Sagt der Nutzer, dass jemand anderes etwas mitbringt („Sam bringt Salat mit“), trag es für diesen Teilnehmer ein, mit dem Namen aus read_bring_list. Was jemand mitbringt, gehört als Anteil mit Notiz zu seiner Person, nicht in die Notiz für alle. Räumst du auf, indem du Sachen zusammenlegst, trag die Zusagen der anderen erst auf der neuen Sache ein, dann lösch die alte.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "things": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thing_id": {
+                "type": "string",
+                "description": "ID aus read_bring_list"
+              },
+              "person": {
+                "type": "string",
+                "description": "Name des Teilnehmers wie in read_bring_list; leer = der Nutzer, der fragt"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "So viel bringt er insgesamt mit, nicht so viel mehr; 0 = doch nichts. Fehlt es, bleibt die Menge."
+              },
+              "note": {
+                "type": "string",
+                "description": "Notiz zu seinem Anteil; leer löscht sie"
+              }
+            },
+            "required": [
+              "thing_id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "things"
+      ]
+    }
+  },
+  {
+    "name": "check_my_bring_things",
+    "description": "Hakt unter „Mein Einkauf“ einer Mitbringliste ab, was der Nutzer für den Anlass schon besorgt hat, oder öffnet es mit got: false wieder. Geht nur für Sachen, die er selbst mitbringt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "thing_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs aus read_bring_list"
+        },
+        "got": {
+          "type": "boolean",
+          "description": "true = besorgt (Standard), false = wieder offen"
+        }
+      },
+      "required": [
+        "thing_ids"
+      ]
+    }
+  },
+  {
+    "name": "update_bring_things",
+    "description": "Ändert Sachen einer Mitbringliste für alle: Name, insgesamt gebrauchte Menge, Notiz für alle. Nur die genannten Felder ändern sich. Was ein Teilnehmer mitbringt, ändert set_bring_shares.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "things": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thing_id": {
+                "type": "string",
+                "description": "ID aus read_bring_list"
+              },
+              "name": {
+                "type": "string"
+              },
+              "need": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Insgesamt gebrauchte Menge"
+              },
+              "note": {
+                "type": "string",
+                "description": "Notiz für alle; leer löscht sie"
+              }
+            },
+            "required": [
+              "thing_id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "things"
+      ]
+    }
+  },
+  {
+    "name": "delete_bring_things",
+    "description": "Löscht Sachen ganz von ihrer Mitbringliste, samt allem, was dafür zugesagt ist. Bringt nur einer sie doch nicht mit, ist das set_bring_shares mit count 0. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "thing_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs aus read_bring_list"
+        }
+      },
+      "required": [
+        "thing_ids"
+      ]
+    }
+  },
+  {
+    "name": "delete_bring_list",
+    "description": "Löscht eine ganze Mitbringliste mit allem, was darauf steht und zugesagt ist. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "list_id": {
+          "type": "string",
+          "description": "ID der Mitbringliste aus der Übersicht. Passen mehrere auf das Gesagte, frag nach."
+        }
+      },
+      "required": [
+        "list_id"
+      ]
+    }
+  },
+  {
+    "name": "read_note",
+    "description": "Zeigt den ganzen Text einer Notiz; die Übersicht nennt nur ihren Anfang. Nutze es für Fragen nach dem Inhalt und bevor du eine Notiz umschreibst.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "string",
+          "description": "ID der Notiz aus der Übersicht"
+        }
+      },
+      "required": [
+        "note_id"
+      ]
+    }
+  },
+  {
+    "name": "create_note",
+    "description": "Legt eine neue Notiz an, z. B. bei „notier dir …“ oder „schreib auf, dass …“ ohne genannte Notiz: dann nicht nachfragen, sondern anlegen. Notizen haben keinen Titel; ihre erste Zeile nennt sie in der Übersicht. Nennt der Nutzer eine bestehende Notiz, nimm append_to_note.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "description": "Der Text der Notiz; die erste Zeile sagt, worum es geht."
+        }
+      },
+      "required": [
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "append_to_note",
+    "description": "Hängt Text unten an eine bestehende Notiz an, ohne den Rest anzutasten, z. B. bei „schreib in die Notiz mit …, dass …“. Den ganzen Text musst du dafür nicht lesen.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "string",
+          "description": "ID der Notiz aus der Übersicht"
+        },
+        "text": {
+          "type": "string",
+          "description": "Was dazukommt, als neue Zeile"
+        }
+      },
+      "required": [
+        "note_id",
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "rewrite_note",
+    "description": "Ersetzt den ganzen Text einer Notiz, z. B. um etwas darin zu ändern oder zu streichen. Lies sie vorher mit read_note und gib den vollständigen neuen Text an. Kommt nur etwas dazu, nimm append_to_note.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "string",
+          "description": "ID der Notiz aus der Übersicht"
+        },
+        "content": {
+          "type": "string",
+          "description": "Der vollständige neue Text der Notiz"
+        }
+      },
+      "required": [
+        "note_id",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "delete_note",
+    "description": "Löscht eine Notiz ganz. Soll nur ein Teil weg, nimm rewrite_note. Vor dem Löschen zeigt die App dem Nutzer eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach, und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "string",
+          "description": "ID der Notiz aus der Übersicht"
+        }
+      },
+      "required": [
+        "note_id"
+      ]
+    }
+  },
+  {
+    "name": "read_tasks",
+    "description": "Liest alle Aufgaben der Pinnwand mit ID, Typ, Punkten, wer zuständig ist und wie sie stehen (dran, überfällig, noch nie gemacht, erledigt, verschoben). Nutze es für Fragen wie „was ist dran“ und um die ID einer genannten Aufgabe zu finden.",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "read_task_history",
+    "description": "Liest den Verlauf: wer wann welche Aufgabe erledigt hat, mit Punkten und Notiz, neueste zuerst. Für Fragen wie „wer hat zuletzt das Bad geputzt“; mit task_id nur diese Aufgabe.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "Optional: nur die Erledigungen dieser Aufgabe"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Wie viele Einträge höchstens (Standard 15, höchstens 50)"
+        }
+      }
+    }
+  },
+  {
+    "name": "read_weekly_goal",
+    "description": "Liest das Wochenziel: Zielpunkte, Punkte der laufenden Woche, Anteil je Mitglied und was noch fehlt. Keine Rangliste: nenne die Anteile, nie wer vorn liegt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "create_task",
+    "description": "Legt eine neue Aufgabe als Zettel an die Pinnwand. Wie in der App braucht sie Punkte; fehlen sie, frag nach. Eine wiederkehrende braucht recurrence_days; fehlt die Angabe, frag nach. Gibt es den Titel schon (Duplikat), lehnt das Werkzeug ab und nennt die bestehende.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Titel der Aufgabe, z. B. „Fenster putzen“"
+        },
+        "points": {
+          "type": "integer",
+          "description": "Standardpunkte, 1 Punkt ≈ 5 Minuten leichter Arbeit"
+        },
+        "task_type": {
+          "type": "string",
+          "enum": [
+            "recurring",
+            "daily",
+            "one-time",
+            "project"
+          ],
+          "description": "recurring = alle paar Tage wieder (recurrence_days nötig); daily = täglich; one-time = einmal; project = Projekt ohne Ende"
+        },
+        "recurrence_days": {
+          "type": "integer",
+          "description": "Nur bei recurring: alle wie viele Tage"
+        },
+        "assigned_to": {
+          "type": "string",
+          "description": "Optional: user_id des Mitglieds, das zuständig ist"
+        }
+      },
+      "required": [
+        "title",
+        "points",
+        "task_type"
+      ]
+    }
+  },
+  {
+    "name": "update_task",
+    "description": "Ändert eine bestehende Aufgabe wie das Bearbeiten-Fenster der App: Titel, Standardpunkte, Typ und alle wie viele Tage. Nur die genannten Felder ändern sich. Projekt ist kein Wechselziel, in keine Richtung. Zuweisen, verschieben und löschen haben eigene Werkzeuge.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional: neuer Titel"
+        },
+        "points": {
+          "type": "integer",
+          "description": "Optional: neue Standardpunkte (1 bis 999)"
+        },
+        "task_type": {
+          "type": "string",
+          "enum": [
+            "recurring",
+            "daily",
+            "one-time",
+            "project"
+          ],
+          "description": "Optional: recurring, daily oder one-time; project nur, wenn sie eins ist"
+        },
+        "recurrence_days": {
+          "type": "integer",
+          "description": "Optional, nur bei recurring: alle wie viele Tage"
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    }
+  },
+  {
+    "name": "assign_task",
+    "description": "Weist eine Aufgabe einem Mitglied zu („Anna macht das Bad“, „ich übernehme den Müll“) oder nimmt die Zuweisung weg (user_id leer).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "user_id aus der Übersicht; leer = niemand zuständig"
+        },
+        "permanent": {
+          "type": "boolean",
+          "description": "true = bleibt auch nach dem Erledigen zuständig („immer“, „dauerhaft“); sonst nur bis dahin"
+        }
+      },
+      "required": [
+        "task_id",
+        "user_id"
+      ]
+    }
+  },
+  {
+    "name": "postpone_task",
+    "description": "Verschiebt eine Aufgabe, die dran ist: bis zum Termin ist sie aus dem Weg, ohne Erledigung und ohne Punkte. Termin frühestens morgen. Nicht für tägliche Aufgaben und Projekte. Gib entweder until oder days an.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        },
+        "until": {
+          "type": "string",
+          "description": "Datum YYYY-MM-DD, an dem sie wieder dran ist"
+        },
+        "days": {
+          "type": "integer",
+          "description": "Oder: in wie vielen Tagen ab heute"
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    }
+  },
+  {
+    "name": "mark_task_dirty",
+    "description": "Wieder dreckig: setzt eine erledigte oder verschobene Aufgabe wieder auf dran. Die Punkte und der Verlauf bleiben; es nimmt keine Erledigung zurück.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_task",
+    "description": "Löscht eine Aufgabe von der Pinnwand; ihre Erledigungen bleiben im Verlauf. Vor dem Löschen zeigt die App dem Nutzer eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach, und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    }
+  },
+  {
+    "name": "complete_task",
+    "description": "Erledigt eine Aufgabe der Pinnwand für den, der fragt, wie das Abreißen in der App: die Punkte gehen in sein Wochenziel, die Erledigung in die Historie. Immer als der, der fragt, nie für ein anderes Mitglied. Nenne points nur, wenn der Nutzer Punkte nennt; weist das Werkzeug ab, weil Punkte oder eine Begründung fehlen, frag den Nutzer danach.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "ID der Aufgabe aus read_tasks"
+        },
+        "points": {
+          "type": "integer",
+          "description": "Nur wenn der Nutzer Punkte nennt. Bei einer unbewerteten Aufgabe Pflicht: sie werden ihre Standardpunkte."
+        },
+        "note": {
+          "type": "string",
+          "description": "Notiz zur Erledigung. Pflicht, wenn points von den Standardpunkten abweicht: dann nur die Begründung des Nutzers, ohne seine Antwort auf andere Rückfragen und ohne Angaben, welche Aufgabe oder Liste gemeint ist („die Pinnwand“), nie eine erfundene."
+        },
+        "again": {
+          "type": "boolean",
+          "description": "Nie von dir aus: erst wenn die Aufgabe schon erledigt ist und der Nutzer sagt, dass er sie seitdem noch einmal gemacht hat („nochmal“, „wieder“, oder Ja auf deine Rückfrage)."
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    }
+  },
+  {
+    "name": "log_quick_task",
+    "description": "Verbucht eine Quick-Aufgabe für den, der fragt: etwas Erledigtes, das nicht als Aufgabe an der Pinnwand hängt („ich hab den Keller aufgeräumt, 8 Punkte“), mit Titel und Punkten. Hängt es als Aufgabe an der Pinnwand, nimm complete_task. Nennt der Nutzer keine Punkte, frag danach. Nie für ein anderes Mitglied.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Was erledigt wurde, kurz, z. B. „Keller aufräumen“"
+        },
+        "points": {
+          "type": "integer",
+          "description": "Punkte, die der Nutzer genannt hat (1 bis 999)"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optionale Notiz des Nutzers"
+        }
+      },
+      "required": [
+        "title",
+        "points"
+      ]
+    }
+  },
+  {
+    "name": "create_pot",
+    "description": "Legt einen Topf für einen Anlass an (Urlaub, Feier), in dem Teilnehmer Ausgaben teilen. Teilnehmer sind Haushaltsmitglieder: ohne member_ids alle. Gäste trägt das Werkzeug nicht ein; sie kommen über den Gastlink, den man im Topf von Hand anlegt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name des Anlasses, z. B. „Skiurlaub“"
+        },
+        "member_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional: user_ids der Mitglieder aus der Übersicht; ohne = alle"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "close_pot",
+    "description": "Schließt einen Topf für einen Anlass ab: danach schreibgeschützt, unter „Abgeschlossen“. Nie den Haushaltstopf.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        }
+      },
+      "required": [
+        "pot_id"
+      ]
+    }
+  },
+  {
+    "name": "reopen_pot",
+    "description": "Öffnet einen abgeschlossenen Topf wieder, damit man wieder eintragen kann.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        }
+      },
+      "required": [
+        "pot_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_pot",
+    "description": "Löscht einen leeren Topf für einen Anlass (ohne Ausgaben, Rückzahlungen und Gastlink), nie den Haushaltstopf. Einen Topf mit Inhalt löscht es nicht, sondern bringt die App hin: das tut der Nutzer von Hand. Vor dem Löschen zeigt die App eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach, und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        }
+      },
+      "required": [
+        "pot_id"
+      ]
+    }
+  },
+  {
+    "name": "read_pot",
+    "description": "Liest einen Topf: Teilnehmer mit participant_id und Saldo (wer wie viel gut hat oder schuldet), die vorgeschlagenen Rückzahlungen (wer wem wie viel überweist) und die Ausgaben und Rückzahlungen mit ID, wer bezahlt hat und wie aufgeteilt ist. Für „wer schuldet wem“, „wer hat was bezahlt“ und vor jedem Eintragen, Ändern oder Löschen.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        }
+      },
+      "required": [
+        "pot_id"
+      ]
+    }
+  },
+  {
+    "name": "add_expense",
+    "description": "Trägt eine Ausgabe in einen offenen Topf ein, wie „+ Ausgabe“: Beschreibung, Betrag, wer bezahlt hat (ohne Angabe der Fragende), Datum (ohne Angabe heute) und Aufteilung. Betrag und Aufteilung genau wie gesagt; ist eins davon unklar, frag nach, statt zu raten. Ein abgeschlossener Topf ist schreibgeschützt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        },
+        "description": {
+          "type": "string",
+          "description": "Wofür, z. B. „Pizza“"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Betrag in Euro genau wie gesagt, z. B. „34“ oder „12,50“; nie selbst gerundet"
+        },
+        "payer_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der bezahlt hat; ohne Angabe der Fragende aus read_pot"
+        },
+        "spent_on": {
+          "type": "string",
+          "description": "Optional: Datum YYYY-MM-DD, sonst heute"
+        },
+        "split": {
+          "type": "object",
+          "description": "Aufteilung, wie gesagt. equal = gleich: ohne participant_ids auf alle heutigen Teilnehmer („für alle“, „für uns alle“), mit participant_ids nur auf diese. whole_group = ganze Gruppe: nur, wenn der Nutzer „ganze Gruppe“ sagt; dann tragen auch später Dazukommende mit. ratio, percent, exact = erweitert: values je participant_id als Verhältnis (2:1 → 2 und 1), Prozent (Summe 100) oder Euro-Betrag (Summe = Betrag). Sagt der Satz nicht, wer trägt, frag nach.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "equal",
+                "whole_group",
+                "ratio",
+                "percent",
+                "exact"
+              ]
+            },
+            "participant_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      },
+      "required": [
+        "pot_id",
+        "description",
+        "amount",
+        "split"
+      ]
+    }
+  },
+  {
+    "name": "update_expense",
+    "description": "Ändert eine Ausgabe wie ihr Bearbeiten-Fenster: Beschreibung, Betrag, wer bezahlt hat, Datum oder Aufteilung. Nur die genannten Felder ändern sich. Nicht in abgeschlossenen Töpfen.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "expense_id": {
+          "type": "string",
+          "description": "ID der Ausgabe aus read_pot"
+        },
+        "description": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Betrag in Euro genau wie gesagt, z. B. „34“ oder „12,50“; nie selbst gerundet"
+        },
+        "payer_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der bezahlt hat aus read_pot"
+        },
+        "spent_on": {
+          "type": "string",
+          "description": "Datum YYYY-MM-DD"
+        },
+        "split": {
+          "type": "object",
+          "description": "Aufteilung, wie gesagt. equal = gleich: ohne participant_ids auf alle heutigen Teilnehmer („für alle“, „für uns alle“), mit participant_ids nur auf diese. whole_group = ganze Gruppe: nur, wenn der Nutzer „ganze Gruppe“ sagt; dann tragen auch später Dazukommende mit. ratio, percent, exact = erweitert: values je participant_id als Verhältnis (2:1 → 2 und 1), Prozent (Summe 100) oder Euro-Betrag (Summe = Betrag). Sagt der Satz nicht, wer trägt, frag nach.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "equal",
+                "whole_group",
+                "ratio",
+                "percent",
+                "exact"
+              ]
+            },
+            "participant_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "values": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      },
+      "required": [
+        "expense_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_expense",
+    "description": "Löscht eine Ausgabe. Vorher zeigt die App dem Nutzer eine Karte mit „Löschen“ und „Abbrechen“; frag darum nicht selbst nach, und melde das Löschen erst, wenn das Ergebnis es bestätigt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "expense_id": {
+          "type": "string",
+          "description": "ID der Ausgabe aus read_pot"
+        }
+      },
+      "required": [
+        "expense_id"
+      ]
+    }
+  },
+  {
+    "name": "add_repayment",
+    "description": "Trägt eine Rückzahlung in einen offenen Topf ein: Geld, das einer einem anderen gegeben oder überwiesen hat („Ich hab Anna 50 € gegeben“). Keine Ausgabe. Von ohne Angabe der Fragende, Datum ohne Angabe heute. Fehlt der Betrag, darfst du den Vorschlag aus read_pot nennen und fragen, ob es der war.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pot_id": {
+          "type": "string",
+          "description": "ID des Topfs aus der Übersicht"
+        },
+        "from_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der gezahlt hat; ohne Angabe der Fragende aus read_pot"
+        },
+        "to_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der das Geld bekam aus read_pot"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Betrag in Euro genau wie gesagt, z. B. „34“ oder „12,50“; nie selbst gerundet"
+        },
+        "paid_on": {
+          "type": "string",
+          "description": "Optional: Datum YYYY-MM-DD, sonst heute"
+        }
+      },
+      "required": [
+        "pot_id",
+        "to_participant_id",
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "update_repayment",
+    "description": "Ändert eine Rückzahlung: von, an, Betrag oder Datum. Nur die genannten Felder ändern sich. Nicht in abgeschlossenen Töpfen.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "repayment_id": {
+          "type": "string",
+          "description": "ID der Rückzahlung aus read_pot"
+        },
+        "from_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der gezahlt hat aus read_pot"
+        },
+        "to_participant_id": {
+          "type": "string",
+          "description": "participant_id dessen, der das Geld bekam aus read_pot"
+        },
+        "amount": {
+          "type": "string",
+          "description": "Betrag in Euro genau wie gesagt, z. B. „34“ oder „12,50“; nie selbst gerundet"
+        },
+        "paid_on": {
+          "type": "string",
+          "description": "Datum YYYY-MM-DD"
+        }
+      },
+      "required": [
+        "repayment_id"
+      ]
+    }
+  },
+  {
+    "name": "delete_repayment",
+    "description": "Löscht eine Rückzahlung, erst nach der Karte mit „Löschen“ und „Abbrechen“ wie delete_expense.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "repayment_id": {
+          "type": "string",
+          "description": "ID der Rückzahlung aus read_pot"
+        }
+      },
+      "required": [
+        "repayment_id"
+      ]
+    }
+  },
+  {
+    "name": "go_to_page",
+    "description": "Bringt die App hinter dem Chat auf eine Seite; der Chat bleibt offen. Nutze es, wenn der Nutzer hingeführt werden möchte („zeig mir die Liste …“, „öffne …“, „bring mich zu …“), und wenn du etwas ablehnst, das man dort von Hand tut.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string",
+          "enum": [
+            "putzen",
+            "verlauf",
+            "verlauf_punkte",
+            "kasse_ausgleich",
+            "toepfe",
+            "topf",
+            "einkauf",
+            "packlisten",
+            "todo",
+            "mitbringen",
+            "notizen",
+            "einstellungen"
+          ],
+          "description": "putzen = Pinnwand mit den Aufgaben; verlauf_punkte = Punkte je Mitglied nach Zeitraum; einstellungen = Haushalt, Mitglieder, Profil, Wochenziel, Gastlinks, Richtwerte; kasse_ausgleich = Punkte-Bilanz, Ausgleich, Umrechnung; toepfe und topf = Ausgaben, Rückzahlungen und Salden in Euro."
+        },
+        "id": {
+          "type": "string",
+          "description": "Optional: ID einer Liste (einkauf, packlisten, todo, mitbringen) oder eines Topfs (topf, nötig), um genau sie zu öffnen."
+        }
+      },
+      "required": [
+        "page"
+      ]
+    }
+  },
+  {
+    "name": "get_app_guide",
+    "description": "Liefert die Anleitung der App: Seiten, Gesten, wo welche Einstellung liegt, Begriffe. Ruf sie auf, bevor du erklärst, wie etwas in der App geht oder wo etwas liegt.",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  }
+]"
+`;

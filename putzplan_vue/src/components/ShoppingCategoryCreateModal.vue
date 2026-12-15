@@ -4,6 +4,7 @@ import { categoryColor } from '@/lib/categoryColor'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import type { CategoryOption } from '@/types/CategoryOption'
 import type { ShoppingItem } from '@/types/ShoppingItem'
+import ModalShell from '@/components/ModalShell.vue'
 
 const props = defineProps<{
   /** Alle Produkte der aktuellen Liste — auch die schon gekauften. */
@@ -49,59 +50,54 @@ const submit = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Kategorie anlegen</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    title="Kategorie anlegen"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="emit('close')"
+  >
+    <CategoryCombobox
+      v-model="name"
+      :options="categoryOptions"
+      placeholder="Name der Kategorie…"
+      @submit="submit"
+    />
 
-        <div class="modal-body">
-          <CategoryCombobox
-            v-model="name"
-            :options="categoryOptions"
-            placeholder="Name der Kategorie…"
-            @submit="submit"
-          />
+    <p class="pick-hint text-muted">
+      Produkte, die hineingehören — bereits zugeordnete dürfen wechseln.
+    </p>
 
-          <p class="pick-hint text-muted">
-            Produkte, die hineingehören — bereits zugeordnete dürfen wechseln.
-          </p>
-
-          <div v-if="rows.length" class="pick-list">
-            <button
-              v-for="item in rows"
-              :key="item.shopping_item_id"
-              type="button"
-              class="pick-row"
-              :class="{ picked: selected.has(item.shopping_item_id) }"
-              @click="toggle(item.shopping_item_id)"
-            >
-              <i
-                class="pick-box bi"
-                :class="selected.has(item.shopping_item_id) ? 'bi-check-square-fill' : 'bi-square'"
-              ></i>
-              <span class="pick-name" :class="{ bought: item.purchased }">{{ item.name }}</span>
-              <span v-if="item.quantity > 1" class="pick-qty">×{{ item.quantity }}</span>
-              <span v-if="item.category" class="pick-current">
-                <span class="pick-dot" :style="{ background: categoryColor(item.category) }"></span>
-                {{ item.category }}
-              </span>
-            </button>
-          </div>
-          <p v-else class="empty-hint text-muted">Diese Liste hat noch keine Produkte.</p>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" :disabled="!canSubmit" @click="submit">
-            Anlegen<span v-if="selected.size"> ({{ selected.size }})</span>
-          </button>
-        </div>
-      </div>
+    <div v-if="rows.length" class="pick-list">
+      <button
+        v-for="item in rows"
+        :key="item.shopping_item_id"
+        type="button"
+        class="pick-row"
+        :class="{ picked: selected.has(item.shopping_item_id) }"
+        @click="toggle(item.shopping_item_id)"
+      >
+        <i
+          class="pick-box bi"
+          :class="selected.has(item.shopping_item_id) ? 'bi-check-square-fill' : 'bi-square'"
+        ></i>
+        <span class="pick-name" :class="{ bought: item.purchased }">{{ item.name }}</span>
+        <span v-if="item.quantity > 1" class="pick-qty">×{{ item.quantity }}</span>
+        <span v-if="item.category" class="pick-current">
+          <span class="pick-dot" :style="{ background: categoryColor(item.category) }"></span>
+          {{ item.category }}
+        </span>
+      </button>
     </div>
-  </Teleport>
+    <p v-else class="empty-hint text-muted">Diese Liste hat noch keine Produkte.</p>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" :disabled="!canSubmit" @click="submit">
+        Anlegen<span v-if="selected.size"> ({{ selected.size }})</span>
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

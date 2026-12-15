@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { WEEK_DAY_LABELS, formatWeekStartDate } from '@/lib/weekWindow'
+import ModalShell from '@/components/ModalShell.vue'
 
 /**
  * Bestätigung vor dem Speichern von Wochenziel und Wochenstart.
@@ -50,52 +51,51 @@ const transitionWeekDays = computed(() =>
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop goal-confirm" @click="emit('close')">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Wochenziel ändern?</h3>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    title="Wochenziel ändern?"
+    title-tag="h3"
+    variant="backdrop"
+    backdrop-class="goal-confirm"
+    @close="emit('close')"
+  >
+    <ul class="consequence-list">
+      <li v-if="goalChanged">
+        <i class="bi bi-lightning-charge-fill consequence-icon now"></i>
+        <span>
+          Das Ziel gilt <strong>sofort für diese Woche</strong>: {{ currentPoints }} von
+          {{ newGoalPoints }} Punkten statt {{ currentPoints }} von {{ currentGoalPoints }}.
+        </span>
+      </li>
+      <li v-if="weekStartChanged">
+        <i class="bi bi-calendar-event consequence-icon later"></i>
+        <span>
+          Der neue Wochenstart ({{ newWeekStartLabel }}) greift
+          <strong>erst ab {{ effectiveFromLabel }}</strong
+          >. Die laufende Woche bleibt unangetastet — keine Punkte verschwinden.
+          <template v-if="transitionWeekDays > 7">
+            Sie ist dafür einmalig {{ transitionWeekDays }} Tage lang statt sieben.
+          </template>
+        </span>
+      </li>
+    </ul>
 
-        <div class="modal-body">
-          <ul class="consequence-list">
-            <li v-if="goalChanged">
-              <i class="bi bi-lightning-charge-fill consequence-icon now"></i>
-              <span>
-                Das Ziel gilt <strong>sofort für diese Woche</strong>: {{ currentPoints }} von
-                {{ newGoalPoints }} Punkten statt {{ currentPoints }} von {{ currentGoalPoints }}.
-              </span>
-            </li>
-            <li v-if="weekStartChanged">
-              <i class="bi bi-calendar-event consequence-icon later"></i>
-              <span>
-                Der neue Wochenstart ({{ newWeekStartLabel }}) greift
-                <strong>erst ab {{ effectiveFromLabel }}</strong
-                >. Die laufende Woche bleibt unangetastet — keine Punkte verschwinden.
-                <template v-if="transitionWeekDays > 7">
-                  Sie ist dafür einmalig {{ transitionWeekDays }} Tage lang statt sieben.
-                </template>
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button type="button" class="btn btn-primary" @click="emit('confirm')">Speichern</button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+    <template #footer>
+      <button type="button" class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button type="button" class="btn btn-primary" @click="emit('confirm')">Speichern</button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-/* Über der Settings-Sidebar (z-index 1050), aus der das Modal geöffnet wird. */
-.goal-confirm {
+<style>
+/* Über der Settings-Sidebar (z-index 1050), aus der das Modal geöffnet wird.
+   Ungescoped, weil der Hintergrund in ModalShell liegt; `.modal-backdrop.goal-confirm`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-backdrop.goal-confirm {
   z-index: 1060;
 }
+</style>
 
+<style scoped>
 .consequence-list {
   list-style: none;
   margin: 0;

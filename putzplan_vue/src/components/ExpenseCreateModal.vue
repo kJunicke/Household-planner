@@ -7,6 +7,7 @@ import { POT_EXPENSE_DESCRIPTION_MAX_LENGTH } from '@/lib/limits'
 import { defaultParticipant, parsePotAmount } from '@/lib/potRules'
 import { toIsoDate } from '@/lib/taskSchedule'
 import type { PotExpense } from '@/types/Pot'
+import ModalShell from '@/components/ModalShell.vue'
 
 // Mit `expense` bearbeitet der Dialog eine bestehende Ausgabe, sonst legt er eine an.
 const props = defineProps<{ potId: string; expense?: PotExpense }>()
@@ -144,10 +145,7 @@ const split = computed((): ExpenseSplit => {
 })
 
 const validity = computed(() =>
-  splitValidity(
-    { amountCents: amountCents.value ?? 0, split: split.value },
-    potOrder.value,
-  ),
+  splitValidity({ amountCents: amountCents.value ?? 0, split: split.value }, potOrder.value),
 )
 
 const formatPercent = (hundredths: number) =>
@@ -219,182 +217,174 @@ const handleSubmit = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content expense-modal" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">{{ isEdit ? 'Ausgabe bearbeiten' : 'Neue Ausgabe' }}</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
+  <ModalShell
+    :title="isEdit ? 'Ausgabe bearbeiten' : 'Neue Ausgabe'"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    content-class="expense-modal"
+    @close="emit('close')"
+  >
+    <div class="form-group">
+      <label class="form-label">Beschreibung</label>
+      <input
+        v-model="description"
+        type="text"
+        class="form-control"
+        placeholder="z.B. Wocheneinkauf, Stromrechnung..."
+        :maxlength="POT_EXPENSE_DESCRIPTION_MAX_LENGTH"
+      />
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Betrag</label>
+      <div class="euro-input">
+        <input
+          v-model="amountText"
+          type="text"
+          inputmode="decimal"
+          class="form-control"
+          :class="{ 'is-invalid': amountText !== '' && amountCents === null }"
+          placeholder="0,00"
+          autocomplete="off"
+        />
+        <span class="euro-sign">€</span>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Bezahlt von</label>
+      <select v-model="payerId" class="form-select">
+        <option v-for="p in participants" :key="p.participant_id" :value="p.participant_id">
+          {{ potStore.participantName(p.participant_id) }}
+        </option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Datum</label>
+      <input v-model="spentOn" type="date" class="form-control" />
+    </div>
+
+    <div class="form-group">
+      <div class="split-header">
+        <label class="form-label mb-0">Aufteilung</label>
+        <button
+          type="button"
+          class="advanced-toggle"
+          :aria-expanded="showAdvanced"
+          @click="showAdvanced = !showAdvanced"
+        >
+          Erweitert
+          <i :class="['bi', showAdvanced ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
+        </button>
+      </div>
+
+      <div v-if="showAdvanced" class="mode-grid" role="radiogroup" aria-label="Art der Aufteilung">
+        <button
+          v-for="m in modes"
+          :key="m.value"
+          type="button"
+          role="radio"
+          :aria-checked="mode === m.value || (m.value === 'equal' && mode === 'whole_group')"
+          :class="[
+            'mode-btn',
+            (mode === m.value || (m.value === 'equal' && mode === 'whole_group')) && 'active',
+          ]"
+          @click="mode = m.value"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+
+      <div class="split-box">
+        <div class="split-kind-row">
+          <div class="split-kind"><i class="bi bi-people me-1"></i> {{ splitTitle }}</div>
+          <button
+            v-if="isQuickMode(mode)"
+            type="button"
+            :class="['group-toggle', mode === 'whole_group' && 'on']"
+            :aria-pressed="mode === 'whole_group'"
+            @click="toggleWholeGroup"
+          >
+            <i class="bi bi-people-fill me-1"></i>Ganze Gruppe
+          </button>
         </div>
-
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Beschreibung</label>
-            <input
-              v-model="description"
-              type="text"
-              class="form-control"
-              placeholder="z.B. Wocheneinkauf, Stromrechnung..."
-              :maxlength="POT_EXPENSE_DESCRIPTION_MAX_LENGTH"
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Betrag</label>
-            <div class="euro-input">
+        <div v-for="p in participants" :key="p.participant_id" class="share-row">
+          <button
+            v-if="mode === 'equal'"
+            type="button"
+            :class="['share-toggle', isSelected(p.participant_id) && 'on']"
+            :aria-pressed="isSelected(p.participant_id)"
+            @click="toggleSelected(p.participant_id)"
+          >
+            <i
+              :class="['bi', isSelected(p.participant_id) ? 'bi-check-square-fill' : 'bi-square']"
+            ></i>
+            <span class="share-name">{{ potStore.participantName(p.participant_id) }}</span>
+          </button>
+          <span v-else-if="mode === 'whole_group'" class="share-name">
+            {{ potStore.participantName(p.participant_id) }}
+            <span v-if="!wholeGroupIds.includes(p.participant_id)" class="share-note">
+              ·
+              {{ p.rejected ? 'später dazugekommen, nicht dabei' : 'wartet auf Bestätigung' }}
+            </span>
+          </span>
+          <template v-else>
+            <span class="share-name">{{ potStore.participantName(p.participant_id) }}</span>
+            <span class="share-input">
               <input
-                v-model="amountText"
+                v-model="valueTexts[mode][p.participant_id]"
                 type="text"
                 inputmode="decimal"
-                class="form-control"
-                :class="{ 'is-invalid': amountText !== '' && amountCents === null }"
-                placeholder="0,00"
+                class="form-control form-control-sm"
+                :class="{ 'is-invalid': badInputIds.has(p.participant_id) }"
+                :aria-label="`${potStore.participantName(p.participant_id)} (${unitOf[mode]})`"
+                placeholder="0"
                 autocomplete="off"
               />
-              <span class="euro-sign">€</span>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Bezahlt von</label>
-            <select v-model="payerId" class="form-select">
-              <option v-for="p in participants" :key="p.participant_id" :value="p.participant_id">
-                {{ potStore.participantName(p.participant_id) }}
-              </option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Datum</label>
-            <input v-model="spentOn" type="date" class="form-control" />
-          </div>
-
-          <div class="form-group">
-            <div class="split-header">
-              <label class="form-label mb-0">Aufteilung</label>
-              <button
-                type="button"
-                class="advanced-toggle"
-                :aria-expanded="showAdvanced"
-                @click="showAdvanced = !showAdvanced"
-              >
-                Erweitert
-                <i :class="['bi', showAdvanced ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
-              </button>
-            </div>
-
-            <div
-              v-if="showAdvanced"
-              class="mode-grid"
-              role="radiogroup"
-              aria-label="Art der Aufteilung"
-            >
-              <button
-                v-for="m in modes"
-                :key="m.value"
-                type="button"
-                role="radio"
-                :aria-checked="mode === m.value || (m.value === 'equal' && mode === 'whole_group')"
-                :class="[
-                  'mode-btn',
-                  (mode === m.value || (m.value === 'equal' && mode === 'whole_group')) && 'active',
-                ]"
-                @click="mode = m.value"
-              >
-                {{ m.label }}
-              </button>
-            </div>
-
-            <div class="split-box">
-              <div class="split-kind-row">
-                <div class="split-kind"><i class="bi bi-people me-1"></i> {{ splitTitle }}</div>
-                <button
-                  v-if="isQuickMode(mode)"
-                  type="button"
-                  :class="['group-toggle', mode === 'whole_group' && 'on']"
-                  :aria-pressed="mode === 'whole_group'"
-                  @click="toggleWholeGroup"
-                >
-                  <i class="bi bi-people-fill me-1"></i>Ganze Gruppe
-                </button>
-              </div>
-              <div v-for="p in participants" :key="p.participant_id" class="share-row">
-                <button
-                  v-if="mode === 'equal'"
-                  type="button"
-                  :class="['share-toggle', isSelected(p.participant_id) && 'on']"
-                  :aria-pressed="isSelected(p.participant_id)"
-                  @click="toggleSelected(p.participant_id)"
-                >
-                  <i
-                    :class="[
-                      'bi',
-                      isSelected(p.participant_id) ? 'bi-check-square-fill' : 'bi-square',
-                    ]"
-                  ></i>
-                  <span class="share-name">{{ potStore.participantName(p.participant_id) }}</span>
-                </button>
-                <span v-else-if="mode === 'whole_group'" class="share-name">
-                  {{ potStore.participantName(p.participant_id) }}
-                  <span v-if="!wholeGroupIds.includes(p.participant_id)" class="share-note">
-                    ·
-                    {{ p.rejected ? 'später dazugekommen, nicht dabei' : 'wartet auf Bestätigung' }}
-                  </span>
-                </span>
-                <template v-else>
-                  <span class="share-name">{{ potStore.participantName(p.participant_id) }}</span>
-                  <span class="share-input">
-                    <input
-                      v-model="valueTexts[mode][p.participant_id]"
-                      type="text"
-                      inputmode="decimal"
-                      class="form-control form-control-sm"
-                      :class="{ 'is-invalid': badInputIds.has(p.participant_id) }"
-                      :aria-label="`${potStore.participantName(p.participant_id)} (${unitOf[mode]})`"
-                      placeholder="0"
-                      autocomplete="off"
-                    />
-                    <span class="unit">{{ unitOf[mode] }}</span>
-                  </span>
-                </template>
-                <span class="share-euros">
-                  {{
-                    sharesById.has(p.participant_id)
-                      ? formatCents(sharesById.get(p.participant_id) ?? 0)
-                      : '–'
-                  }}
-                </span>
-              </div>
-              <div v-if="mode === 'whole_group'" class="split-hint">
-                Auch wer später dazukommt, trägt mit — sobald ein Haushaltsmitglied das bestätigt.
-              </div>
-              <div v-if="splitProblem" class="split-problem" role="status">
-                <i class="bi bi-exclamation-circle me-1"></i>{{ splitProblem }}
-              </div>
-            </div>
-          </div>
+              <span class="unit">{{ unitOf[mode] }}</span>
+            </span>
+          </template>
+          <span class="share-euros">
+            {{
+              sharesById.has(p.participant_id)
+                ? formatCents(sharesById.get(p.participant_id) ?? 0)
+                : '–'
+            }}
+          </span>
         </div>
-
-        <div class="modal-footer">
-          <!-- Ohne Rückfrage: das Löschen lässt sich über den Hinweis zurücknehmen. -->
-          <button v-if="isEdit" class="btn btn-outline-danger me-auto" @click="emit('delete')">
-            <i class="bi bi-trash me-1"></i> Löschen
-          </button>
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
-            <i class="bi bi-check-lg me-1"></i> {{ isEdit ? 'Speichern' : 'Eintragen' }}
-          </button>
+        <div v-if="mode === 'whole_group'" class="split-hint">
+          Auch wer später dazukommt, trägt mit — sobald ein Haushaltsmitglied das bestätigt.
+        </div>
+        <div v-if="splitProblem" class="split-problem" role="status">
+          <i class="bi bi-exclamation-circle me-1"></i>{{ splitProblem }}
         </div>
       </div>
     </div>
-  </Teleport>
+
+    <template #footer>
+      <!-- Ohne Rückfrage: das Löschen lässt sich über den Hinweis zurücknehmen. -->
+      <button v-if="isEdit" class="btn btn-outline-danger me-auto" @click="emit('delete')">
+        <i class="bi bi-trash me-1"></i> Löschen
+      </button>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
+        <i class="bi bi-check-lg me-1"></i> {{ isEdit ? 'Speichern' : 'Eintragen' }}
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-.expense-modal {
+<style>
+/* Ungescoped, weil `.modal-content` in ModalShell liegt; `.modal-content.expense-modal`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-content.expense-modal {
   max-width: 480px;
 }
+</style>
 
+<style scoped>
 .euro-input {
   display: flex;
   align-items: center;

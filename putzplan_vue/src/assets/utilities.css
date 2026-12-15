@@ -69,7 +69,8 @@
 
 /* ============================================
    MODAL PATTERN
-   Used in: TaskCompletionModal, HistoryView
+   Gerüst: components/ModalShell.vue; dazu die Inline-Modals einiger Views
+   und die Modals, die das Gerüst nicht nutzen (TaskEditModal, BringThingModal).
    ============================================ */
 /* Alle Höhen beziehen sich auf --visual-viewport-height statt auf den
    Layout-Viewport: sonst bleibt das Modal bei eingeblendeter Tastatur zu hoch

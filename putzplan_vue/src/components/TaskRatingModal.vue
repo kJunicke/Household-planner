@@ -11,6 +11,7 @@
  */
 import { computed, ref } from 'vue'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   taskTitle: string
@@ -41,37 +42,26 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Erst bewerten</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
+  <ModalShell title="Erst bewerten" title-tag="h3" variant="backdrop" @close="handleClose">
+    <p class="task-name">{{ taskTitle }}</p>
+    <p class="rating-hint">
+      Noch unbewertet. Der Wert gilt ab jetzt für diese Aufgabe.
+      <template v-if="checklist">Das Abhaken selbst zählt als Checkliste 0 Punkte.</template>
+    </p>
 
-        <div class="modal-body">
-          <p class="task-name">{{ taskTitle }}</p>
-          <p class="rating-hint">
-            Noch unbewertet. Der Wert gilt ab jetzt für diese Aufgabe.
-            <template v-if="checklist">Das Abhaken selbst zählt als Checkliste 0 Punkte.</template>
-          </p>
+    <label class="selection-label">Standardpunkte:</label>
+    <PointPicker v-model="selected" kind="standard" :disabled="isLoading" />
 
-          <label class="selection-label">Standardpunkte:</label>
-          <PointPicker v-model="selected" kind="standard" :disabled="isLoading" />
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
-            Abbrechen
-          </button>
-          <button class="btn btn-primary" :disabled="!canConfirm" @click="handleConfirm">
-            <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
-            {{ isLoading ? 'Speichert...' : 'Bewerten und erledigen' }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+    <template #footer>
+      <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
+        Abbrechen
+      </button>
+      <button class="btn btn-primary" :disabled="!canConfirm" @click="handleConfirm">
+        <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
+        {{ isLoading ? 'Speichert...' : 'Bewerten und erledigen' }}
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

@@ -12,10 +12,11 @@ import type { ChecklistStore } from '@/stores/createChecklistStore'
 import type { CategoryGroup, ChecklistItem } from '@/types/Checklist'
 import type { ImportSource } from '@/types/CategoryImport'
 import { categoryColor } from '@/lib/categoryColor'
-import { categoryRank, compareCategoryGroups, normalizeCategoryName } from '@/lib/categoryOrder'
+import { categoryRank, compareCategoryGroups } from '@/lib/categoryOrder'
 import { useGraceWindow } from '@/composables/useGraceWindow'
 import { useCategoryRail } from '@/composables/useCategoryRail'
 import { useCategoryDrag } from '@/composables/useCategoryDrag'
+import { useListSections, useMoveHighlight } from '@/composables/useListSections'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import ListEditModal from '@/components/ListEditModal.vue'
 import ChecklistItemEditModal from '@/components/ChecklistItemEditModal.vue'
@@ -26,7 +27,10 @@ import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import ListAddBar from '@/components/ListAddBar.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
+import ListChipBar from '@/components/ListChipBar.vue'
+import ModalShell from '@/components/ModalShell.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
+import { nameSuggestions } from '@/lib/nameSuggestions'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
 import { categoryHighlightId } from '@/lib/assistant/listTools'
@@ -103,44 +107,8 @@ const showCategoryCreate = ref(false)
 const editingItem = ref<ChecklistItem | null>(null)
 const editingCategory = ref<{ name: string; count: number; doneCount: number } | null>(null)
 
-// --- Per-section UI state (session-only, reset on list switch) ---------------
-const addDraft = ref<Record<string, string>>({})
-const addQty = ref<Record<string, number>>({})
-const qtyFieldOpen = ref<Set<string>>(new Set())
-const forcedAddOpen = ref<Set<string>>(new Set())
-const sectionOverride = ref<Map<string, boolean>>(new Map())
-
-// --- Gedämpfte (leere) Kategorien --------------------------------------------
-// Abgeleiteter Zustand, nichts Gespeichertes: eine Kategorie ohne Einträge
-// (`group.total === 0`) ist gedämpft, bis sie in dieser Sitzung angetippt
-// wurde. `undampedCategories` hält NUR den Tipp fest — ob eine Kategorie noch
-// leer ist, wird live geprüft, sonst würde eine später wieder geleerte
-// Kategorie fälschlich normal groß hängen bleiben (siehe Watcher unten).
-const undampedCategories = ref<Set<string>>(new Set())
-const isCategoryEmpty = (group: CategoryGroup): boolean => group.total === 0
-const isCategoryDamped = (group: CategoryGroup): boolean =>
-  isCategoryEmpty(group) && !undampedCategories.value.has(group.key)
-const touchCategory = (key: string) => {
-  undampedCategories.value.add(key)
-}
-
 // Focus the number field the moment it appears.
 const vFocus = { mounted: (el: HTMLElement) => el.focus() }
-
-watch(
-  () => store.currentListId,
-  () => {
-    addDraft.value = {}
-    addQty.value = {}
-    qtyFieldOpen.value = new Set()
-    suggestFocusKey.value = null
-    forcedAddOpen.value = new Set()
-    sectionOverride.value = new Map()
-    doneOpen.value = new Set()
-    undampedCategories.value = new Set()
-    clearAllGrace()
-  },
-)
 
 // --- Grace window for freshly-checked items ---------------------------------
 // Just-packed items stay visible (struck-through) for a moment so a mis-check
@@ -180,132 +148,58 @@ const displaySections = computed<DisplayCategoryGroup[]>(() =>
 /** Vollständig = keine sichtbar offenen Einträge mehr, aber auch nicht leer. */
 const isCategoryComplete = (group: CategoryGroup): boolean => categoryRank(group) === 1
 
-// Sobald eine Kategorie wieder Einträge trägt, verfällt ihr Tipp-Vermerk. Bleibt
-// er stehen, würde eine später erneut geleerte Kategorie fälschlich normal groß
-// bleiben — der Tipp darf nicht ewig nachwirken.
-watch(displaySections, (groups) => {
-  for (const group of groups) {
-    if (!isCategoryEmpty(group)) undampedCategories.value.delete(group.key)
-  }
+// --- Kategorie-Sektionen: Add-Zeile, Aufklappen, gedämpfte Kategorien --------
+// Sitzungszustand, beim Listenwechsel zurückgesetzt (`useListSections`). Was die
+// Checkliste vom Einkauf unterscheidet, steht in den Optionen.
+const {
+  addDraft,
+  addQty,
+  qtyFieldOpen,
+  sectionOverride,
+  suggestFocusKey,
+  reset: resetSections,
+  isCategoryDamped,
+  isSectionOpen,
+  isAddOpen,
+  openAddLine,
+  onCatHeaderClick,
+  suggestionsFor,
+  onAddFocus,
+  onAddBlur,
+  openQtyField,
+  closeQtyField,
+  handleSectionAdd,
+  selectSuggestion,
+} = useListSections<DisplayCategoryGroup>({
+  groups: () => displaySections.value,
+  // Leer heißt ohne Einträge (`group.total === 0`).
+  isEmpty: (group) => group.total === 0,
+  // Standard: nur aktive Kategorien (Rang 0) stehen offen. Vollständige und leere
+  // klappen ein — die eine ist abgearbeitet, die andere hat nichts zu zeigen.
+  openByDefault: (group) => categoryRank(group) === 0,
+  // Kategorieweise, nicht listenweit (Entscheidung des Leads, E1): beim Packen
+  // wird man Kategorie für Kategorie fertig — solange in *dieser* Kategorie noch
+  // nichts erledigt ist, schreibt man vermutlich noch daran.
+  addOpenByDefault: (group) => group.doneCount === 0,
+  // Namensvorschläge aus allen Einträgen über die Listen des Haushalts.
+  knownItems: () => store.items,
+  addItem: (group, name, quantity) => store.addItem(name, group.category, quantity),
+  // Erst nach dem Speichern leeren, nicht vorher wie im Einkauf.
+  clearDraft: 'after-add',
 })
 
-// --- Section open/collapse --------------------------------------------------
-// Standard: nur aktive Kategorien (Rang 0) stehen offen. Vollständige und leere
-// klappen ein — die eine ist abgearbeitet, die andere hat nichts zu zeigen.
-const isSectionOpen = (group: CategoryGroup): boolean => {
-  const override = sectionOverride.value.get(group.key)
-  return override !== undefined ? override : categoryRank(group) === 0
-}
-
-const toggleSection = (group: CategoryGroup) => {
-  sectionOverride.value.set(group.key, !isSectionOpen(group))
-}
-
-// Ein Tipp auf eine GEDÄMPFTE Kategorie heißt „hier will ich etwas hineinlegen":
-// entdämpfen, Abschnitt offen, Eingabezeile offen — über dieselben Session-Refs,
-// die `toggleSection`/`isAddOpen` ohnehin schon lesen (`sectionOverride`,
-// `forcedAddOpen`), nicht über eine neue Regel. Eine normale (gefüllte oder
-// bereits entdämpfte) Kategorie klappt weiterhin ganz gewöhnlich über
-// `toggleSection` auf und zu — dort ändert sich nichts.
-const onCatHeaderClick = (group: CategoryGroup) => {
-  if (isCategoryDamped(group)) {
-    touchCategory(group.key)
-    sectionOverride.value.set(group.key, true)
-    forcedAddOpen.value.add(group.key)
-    return
-  }
-  toggleSection(group)
-}
-
-// --- Contextual add line ----------------------------------------------------
-// Kategorieweise, nicht listenweit (Entscheidung des Leads, E1): beim Packen
-// wird man Kategorie für Kategorie fertig — solange in *dieser* Kategorie noch
-// nichts erledigt ist, schreibt man vermutlich noch daran.
-const isAddOpen = (group: CategoryGroup): boolean =>
-  forcedAddOpen.value.has(group.key) || group.doneCount === 0
-
-// Der Plus-Knopf in der Kopfzeile holt die Zeile auch dann zurück, wenn die
-// Sektion gerade eingeklappt ist — sonst schreibt man ins Unsichtbare.
-const openAddLine = (group: CategoryGroup) => {
-  forcedAddOpen.value.add(group.key)
-  sectionOverride.value.set(group.key, true)
-}
-
-// --- Name suggestions (from all items across the household's lists) ---------
-const suggestFocusKey = ref<string | null>(null)
-
-const suggestionsFor = (group: CategoryGroup): string[] => {
-  const q = normalizeCategoryName(addDraft.value[group.key] ?? '')
-  if (!q) return []
-  const inSection = new Set(group.items.map((i) => normalizeCategoryName(i.name)))
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of store.items) {
-    const name = it.name.trim()
-    const lower = normalizeCategoryName(name)
-    if (!lower.includes(q) || inSection.has(lower) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
-
-// Auch beim Tippen öffnen: ein Vorschlag schließt die Liste, das Feld behält
-// aber den Fokus — ein Fokus-Ereignis kommt bis zum nächsten Feldwechsel nicht.
-const onAddFocus = (key: string) => {
-  suggestFocusKey.value = key
-}
-const onAddBlur = () => {
-  setTimeout(() => {
-    suggestFocusKey.value = null
-  }, 200)
-}
-
-const selectSuggestion = (group: CategoryGroup, name: string) => {
-  addDraft.value[group.key] = name
-  suggestFocusKey.value = null
-  handleSectionAdd(group)
-}
-
-const openQtyField = (key: string) => {
-  if (!addQty.value[key]) addQty.value[key] = 1
-  qtyFieldOpen.value.add(key)
-}
-
-const closeQtyField = (key: string) => {
-  const qty = Math.max(1, Math.floor(Number(addQty.value[key]) || 1))
-  addQty.value[key] = qty
-  qtyFieldOpen.value.delete(key)
-}
-
-const handleSectionAdd = async (group: CategoryGroup) => {
-  const name = (addDraft.value[group.key] ?? '').trim()
-  if (!name) return
-  const qty = Math.max(1, Math.floor(Number(addQty.value[group.key]) || 1))
-  await store.addItem(name, group.category, qty)
-  addDraft.value[group.key] = ''
-  addQty.value[group.key] = 1
-  qtyFieldOpen.value.delete(group.key)
-}
+watch(
+  () => store.currentListId,
+  () => {
+    resetSections()
+    doneOpen.value = new Set()
+    clearAllGrace()
+  },
+)
 
 // --- Obere Leiste -----------------------------------------------------------
 /** Namensvorschläge aus allen Listen des Haushalts, höchstens fünf. */
-const topNameSuggestions = (query: string): string[] => {
-  const q = normalizeCategoryName(query)
-  if (!q) return []
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const it of store.items) {
-    const name = it.name.trim()
-    const lower = normalizeCategoryName(name)
-    if (!lower.includes(q) || seen.has(lower)) continue
-    seen.add(lower)
-    out.push(name)
-    if (out.length >= 5) break
-  }
-  return out
-}
+const topNameSuggestions = (query: string): string[] => nameSuggestions(query, store.items)
 
 /**
  * Ein getippter Kategoriename, den es noch nicht gibt, wird beim Speichern
@@ -517,8 +411,7 @@ const handleCategoryDelete = async (name: string, withItems: boolean) => {
 
 // --- Ziehen zwischen Kategorien ---------------------------------------------
 /** Kurz nach dem Ablegen hervorgehoben, damit der Sprung nachvollziehbar bleibt. */
-const justMovedId = ref<string | null>(null)
-let moveHighlightTimer: number | null = null
+const { justMovedId, markMoved } = useMoveHighlight()
 
 const {
   bind: bindDrag,
@@ -530,11 +423,7 @@ const {
   group: `${props.railStorageKey}-items`,
   categoryOf: (el) => el.dataset.catName || null,
   onMove: (itemId, category) => {
-    justMovedId.value = itemId
-    if (moveHighlightTimer !== null) clearTimeout(moveHighlightTimer)
-    moveHighlightTimer = window.setTimeout(() => {
-      justMovedId.value = null
-    }, 600)
+    markMoved(itemId)
     store.moveItemToCategory(itemId, category)
   },
 })
@@ -588,43 +477,17 @@ onUnmounted(() => {
       <LongSheet :has-content="!!store.currentListId">
         <template #tabs>
           <!-- Listen Chip-Leiste -->
-          <div class="list-chip-bar">
-            <div class="list-chip-container">
-              <button
-                v-for="list in store.lists"
-                :key="list.list_id"
-                :class="[
-                  'list-chip',
-                  store.currentListId === list.list_id && 'active',
-                  flashed(list.list_id),
-                ]"
-                @click="store.currentListId = list.list_id"
-              >
-                <i
-                  v-if="!guest && guestShareStore.shareFor(shareKind, list.list_id)"
-                  class="bi bi-link-45deg chip-shared"
-                  title="Per Gastlink geteilt"
-                ></i>
-                <span>{{ list.name }}</span>
-                <button
-                  v-if="!guest"
-                  class="chip-edit-btn"
-                  @click.stop="openEditModal(list)"
-                  :title="`'${list.name}' bearbeiten`"
-                >
-                  <i class="bi bi-pencil"></i>
-                </button>
-              </button>
-              <button
-                v-if="!guest"
-                class="list-chip add-chip"
-                @click="openCreateList"
-                :title="labels.createListChipTitle"
-              >
-                <i class="bi bi-plus-lg"></i>
-              </button>
-            </div>
-          </div>
+          <ListChipBar
+            :lists="store.lists"
+            :current-list-id="store.currentListId"
+            :share-kind="shareKind"
+            :flash-class="flashed"
+            :create-title="labels.createListChipTitle"
+            :guest="guest"
+            @select="(id) => (store.currentListId = id)"
+            @edit="openEditModal"
+            @create="openCreateList"
+          />
         </template>
 
         <template v-if="store.currentListId">
@@ -770,7 +633,10 @@ onUnmounted(() => {
                       :key="item.item_id"
                       :item="item"
                       :data-item-id="item.packed ? null : item.item_id"
-                      :class="[{ 'row-moved': item.item_id === justMovedId }, flashed(item.item_id)]"
+                      :class="[
+                        { 'row-moved': item.item_id === justMovedId },
+                        flashed(item.item_id),
+                      ]"
                       @toggle="onItemToggle(item)"
                       @increment="onItemIncrement(item)"
                       @decrement="onItemDecrement(item)"
@@ -949,169 +815,69 @@ onUnmounted(() => {
   />
 
   <!-- Neue Liste erstellen Modal -->
-  <Teleport to="body">
-    <div v-if="showCreateListModal" class="modal-overlay" @click.self="showCreateListModal = false">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">{{ labels.createListTitle }}</h5>
-          <button
-            class="btn-close"
-            @click="showCreateListModal = false"
-            aria-label="Schließen"
-          ></button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Name</label>
-            <input
-              v-model="newListName"
-              type="text"
-              class="form-control"
-              :placeholder="labels.createListNamePlaceholder"
-              maxlength="100"
-              @keyup.enter="handleCreateList"
-              autofocus
-            />
-          </div>
-          <div class="form-group" v-if="store.lists.length > 0">
-            <label class="form-label">Inhalt</label>
-            <select v-model="copySourceId" class="form-select">
-              <option value="">Leere Liste</option>
-              <option v-for="l in store.lists" :key="l.list_id" :value="l.list_id">
-                Kopieren von: {{ l.name }}
-              </option>
-            </select>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showCreateListModal = false">Abbrechen</button>
-          <button
-            class="btn btn-primary"
-            @click="handleCreateList"
-            :disabled="!newListName.trim() || isCreatingList"
-          >
-            <i class="bi bi-plus-lg me-1"></i> Erstellen
-          </button>
-        </div>
-      </div>
+  <ModalShell
+    :open="showCreateListModal"
+    :title="labels.createListTitle"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="showCreateListModal = false"
+  >
+    <div class="form-group">
+      <label class="form-label">Name</label>
+      <input
+        v-model="newListName"
+        type="text"
+        class="form-control"
+        :placeholder="labels.createListNamePlaceholder"
+        maxlength="100"
+        @keyup.enter="handleCreateList"
+        autofocus
+      />
     </div>
-  </Teleport>
+    <div class="form-group" v-if="store.lists.length > 0">
+      <label class="form-label">Inhalt</label>
+      <select v-model="copySourceId" class="form-select">
+        <option value="">Leere Liste</option>
+        <option v-for="l in store.lists" :key="l.list_id" :value="l.list_id">
+          Kopieren von: {{ l.name }}
+        </option>
+      </select>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="showCreateListModal = false">Abbrechen</button>
+      <button
+        class="btn btn-primary"
+        @click="handleCreateList"
+        :disabled="!newListName.trim() || isCreatingList"
+      >
+        <i class="bi bi-plus-lg me-1"></i> Erstellen
+      </button>
+    </template>
+  </ModalShell>
 
   <!-- Reset-Bestätigung Modal -->
-  <Teleport to="body">
-    <div v-if="showResetConfirm" class="modal-overlay" @click.self="showResetConfirm = false">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Alle zurücksetzen?</h5>
-          <button
-            class="btn-close"
-            @click="showResetConfirm = false"
-            aria-label="Schließen"
-          ></button>
-        </div>
-        <div class="modal-body">
-          <p class="text-muted mb-0">{{ labels.resetConfirmBody }}</p>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showResetConfirm = false">Abbrechen</button>
-          <button class="btn btn-warning" @click="handleReset">
-            <i class="bi bi-arrow-counterclockwise me-1"></i> Zurücksetzen
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  <ModalShell
+    :open="showResetConfirm"
+    title="Alle zurücksetzen?"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="showResetConfirm = false"
+  >
+    <p class="text-muted mb-0">{{ labels.resetConfirmBody }}</p>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="showResetConfirm = false">Abbrechen</button>
+      <button class="btn btn-warning" @click="handleReset">
+        <i class="bi bi-arrow-counterclockwise me-1"></i> Zurücksetzen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
-/* ---- List Chip Bar ---- */
-/* `margin-bottom` steht hier statt als Bootstraps `.mb-3` im Template (das
-   Template trug es bisher direkt): `.mb-3` ist bei Bootstrap `!important` und
-   liesse sich vom Pinnwand-Aussehen (LongSheet) nicht mehr auf
-   -6px ziehen. Wert identisch mit dem bisherigen `.mb-3` (1rem). Genau das
-   Problem, das ShoppingView fuer sich selbst schon so geloest hatte. */
-.list-chip-bar {
-  background: var(--color-background-elevated);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-sm);
-  margin-bottom: 1rem;
-}
-
-.list-chip-container {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 2px;
-}
-
-.list-chip-container::-webkit-scrollbar {
-  display: none;
-}
-
-.list-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--color-background);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.list-chip:hover {
-  border-color: var(--color-primary);
-  color: var(--color-text-primary);
-}
-.list-chip.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-  font-weight: 600;
-}
-.list-chip.add-chip {
-  color: var(--color-text-secondary);
-  padding: 6px 12px;
-}
-.list-chip.add-chip:hover {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-
-.chip-edit-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  margin-left: 2px;
-  cursor: pointer;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 0.75rem;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-}
-.chip-edit-btn:hover {
-  opacity: 1;
-}
-.chip-shared {
-  margin-right: 2px;
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
 /* ---- Progress Header ---- */
 .progress-header {
   margin-bottom: var(--spacing-md);

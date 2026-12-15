@@ -31,7 +31,7 @@ function buildStamp(): { commit: string; time: string } {
     try {
       commit = execSync('git rev-parse --short HEAD', {
         encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'ignore']
+        stdio: ['ignore', 'pipe', 'ignore'],
       }).trim()
     } catch {
       commit = ''
@@ -41,7 +41,7 @@ function buildStamp(): { commit: string; time: string } {
     commit: commit || 'unbekannt',
     // Nur der Tag, nicht die Uhrzeit: er beantwortet „ist das von heute?",
     // und mehr wird hier nicht gefragt.
-    time: new Date().toISOString().slice(0, 10)
+    time: new Date().toISOString().slice(0, 10),
   }
 }
 
@@ -70,7 +70,7 @@ function linkedPages(): Plugin {
       for (const page of LINKED_PAGES) {
         this.emitFile({ type: 'asset', fileName: `${page}/index.html`, source: index.source })
       }
-    }
+    },
   }
 }
 
@@ -150,7 +150,7 @@ function devLogins(): Plugin {
       for (const file of files) this.addWatchFile(file.path)
       const logins = devLoginsFromFiles(files)
       return `export default ${JSON.stringify(logins)}`
-    }
+    },
   }
 }
 
@@ -162,11 +162,10 @@ export default defineConfig(({ command }) => ({
   // z. B. das Alt-Projekt ohne Arbeits-Unteraufgabe. `pure`
   // streicht nur Aufrufe, deren Ergebnis unbenutzt ist; Argumente mit
   // Seiteneffekten wertet esbuild weiterhin aus.
-  esbuild:
-    command === 'build' ? { pure: ['console.log', 'console.debug', 'console.info'] } : {},
+  esbuild: command === 'build' ? { pure: ['console.log', 'console.debug', 'console.info'] } : {},
   define: {
     __BUILD_COMMIT__: JSON.stringify(stamp.commit),
-    __BUILD_DATE__: JSON.stringify(stamp.time)
+    __BUILD_DATE__: JSON.stringify(stamp.time),
   },
   plugins: [
     vue(),
@@ -189,29 +188,29 @@ export default defineConfig(({ command }) => ({
           {
             src: 'pwa-192x192.png',
             sizes: '192x192',
-            type: 'image/png'
-          },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png'
+            type: 'image/png',
           },
           {
             src: 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable'
-          }
-        ]
+          },
+          {
+            src: 'pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+        ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}']
-      }
-    })
+        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+      },
+    }),
   ],
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   // GitHub Pages deployment - repo wird unter /Household-planner/ gehostet

@@ -14,6 +14,7 @@ import { computed, ref, watch } from 'vue'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import type { CategoryOption } from '@/types/CategoryOption'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
+import { clampQuantity } from '@/lib/clampQuantity'
 
 const props = withDefaults(
   defineProps<{
@@ -71,7 +72,7 @@ const openQty = () => {
   qtyOpen.value = true
 }
 const closeQty = () => {
-  qty.value = Math.max(1, Math.floor(Number(qty.value) || 1))
+  qty.value = clampQuantity(qty.value)
   qtyOpen.value = false
 }
 
@@ -89,7 +90,7 @@ watch(() => props.listId, reset)
 const handleAdd = () => {
   const value = name.value.trim()
   if (!value) return
-  const quantity = Math.max(1, Math.floor(Number(qty.value) || 1))
+  const quantity = clampQuantity(qty.value)
   const target = category.value
   reset()
   emit('add', value, quantity, target)

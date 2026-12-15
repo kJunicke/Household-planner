@@ -24,15 +24,8 @@ import {
   type PointsKind,
 } from '@/lib/taskPoints'
 import type { AssistantTool, ToolOutcome } from './tools'
-import {
-  changedTask,
-  dateOf,
-  invalidTitle,
-  loadedTasks,
-  QUIET,
-  TASK_ID,
-  WALL,
-} from './taskToolShared'
+import { error, oneChange, QUIET } from './toolKit'
+import { dateOf, invalidTitle, loadedTasks, TASK_ID, WALL } from './taskToolShared'
 
 /**
  * Der Teil des taskStore, den die Werkzeuge brauchen. Hereingereicht statt
@@ -56,10 +49,8 @@ function pointsOf(input: Record<string, unknown>, kind: PointsKind): number | un
   return isValidPoints(points, kind) ? points : null
 }
 
-const invalidPoints = (kind: PointsKind): ToolOutcome => ({
-  result: `Punkte müssen eine ganze Zahl von ${kind === 'standard' ? 1 : 0} bis ${POINTS_MAX} sein.`,
-  isError: true,
-})
+const invalidPoints = (kind: PointsKind): ToolOutcome =>
+  error(`Punkte müssen eine ganze Zahl von ${kind === 'standard' ? 1 : 0} bis ${POINTS_MAX} sein.`)
 
 async function completeTask(
   store: TaskCompleteToolStore,
@@ -68,20 +59,18 @@ async function completeTask(
   const id = String(input.task_id ?? '')
   const tasks = await loadedTasks(store)
   const task = tasks.find((t) => t.task_id === id)
-  if (!task) return { result: `Unbekannte task_id ${id}`, isError: true }
+  if (!task) return error(`Unbekannte task_id ${id}`)
   const work = projectWorkOf(tasks, task)
   if (work) return logProjectWork(store, work.project, work.subtask, input)
   // Erledigt und nicht nur verschoben: ein zweites Mal zählte doppelt. Von Hand
   // geht es (lose Zettel in der Suche), also auf ausdrücklichen Wunsch auch hier.
   if (task.completed && !task.postponed_until && input.again !== true) {
     const when = task.last_completed_at ? ` am ${dateOf(task.last_completed_at)}` : ''
-    return {
-      result:
-        `„${task.title}“ ist schon erledigt${when}. Sag dem Nutzer, dass und wann sie erledigt ` +
+    return error(
+      `„${task.title}“ ist schon erledigt${when}. Sag dem Nutzer, dass und wann sie erledigt ` +
         'wurde, und frag den Nutzer, ob er sie seitdem noch einmal gemacht hat; erst mit seinem ' +
         'Ja rufst du complete_task mit again auf.',
-      isError: true,
-    }
+    )
   }
   const subtasks = tasks.filter((t) => t.parent_task_id === id)
   const note = typeof input.note === 'string' ? input.note.trim() : ''
@@ -91,13 +80,11 @@ async function completeTask(
     const standardPoints = pointsOf(input, 'standard')
     if (standardPoints === null) return invalidPoints('standard')
     if (standardPoints === undefined) {
-      return {
-        result:
-          `„${task.title}“ ist noch unbewertet und lässt sich ohne Punkte nicht erledigen. ` +
+      return error(
+        `„${task.title}“ ist noch unbewertet und lässt sich ohne Punkte nicht erledigen. ` +
           'Frag den Nutzer, wie viele Punkte sie wert ist; der Wert werden ihre Standardpunkte ' +
           'für jede künftige Erledigung. Mit seiner Antwort rufst du complete_task mit points auf.',
-        isError: true,
-      }
+      )
     }
     const points = estimateCompletionPoints(task, subtasks, { standardPoints })
     return complete(
@@ -115,13 +102,11 @@ async function completeTask(
     // Abweichung (CONTEXT.md): andere Punkte nur mit Begründung, wie im
     // Erledigungs-Dialog; die Edge Function prüft dieselbe Regel.
     if (!note) {
-      return {
-        result:
-          `„${task.title}“ zählt sonst ${task.effort} Punkte. Für ${chosen} braucht es eine ` +
+      return error(
+        `„${task.title}“ zählt sonst ${task.effort} Punkte. Für ${chosen} braucht es eine ` +
           'Begründung (warum diesmal mehr oder weniger). Frag den Nutzer danach und ruf ' +
           'complete_task dann mit points und note auf.',
-        isError: true,
-      }
+      )
     }
     return complete(
       store,
@@ -165,12 +150,10 @@ async function logProjectWork(
   const points = pointsOf(input, 'standard')
   if (points === null) return invalidPoints('standard')
   if (points === undefined) {
-    return {
-      result:
-        `Arbeit am Projekt „${project.title}“ zählt so viele Punkte, wie der Nutzer sagt. Frag ` +
+    return error(
+      `Arbeit am Projekt „${project.title}“ zählt so viele Punkte, wie der Nutzer sagt. Frag ` +
         'ihn, wie viele es waren, und ruf complete_task dann mit points auf.',
-      isError: true,
-    }
+    )
   }
   const note = typeof input.note === 'string' ? input.note.trim() : ''
   const result = await complete(
@@ -211,8 +194,7 @@ async function complete(
   const id = task.task_id
   if (!(await store.completeTask(id, options))) {
     return {
-      result: 'Nicht erledigt',
-      isError: true,
+      ...error('Nicht erledigt'),
       summary: `✗ nicht erledigt: ${task.title}`,
     }
   }
@@ -220,7 +202,7 @@ async function complete(
   // den Fahrschein ersetzt, bleibt alles stehen (→ `undoTicketOf`).
   const ticket = store.undoTicketOf(id)
   const restoreRating = options?.standardPoints !== undefined
-  return changedTask(
+  return oneChange(
     `Erledigt: „${task.title}“, ${points} Punkte für dich.`,
     {
       summary: `✓ erledigt: ${task.title} (+${pointsText})`,
@@ -246,12 +228,10 @@ async function logQuickTask(
   const points = pointsOf(input, 'standard')
   if (points === null) return invalidPoints('standard')
   if (points === undefined) {
-    return {
-      result:
-        'Eine Quick-Aufgabe braucht Punkte. Frag den Nutzer, wie viele Punkte sie wert war, ' +
+    return error(
+      'Eine Quick-Aufgabe braucht Punkte. Frag den Nutzer, wie viele Punkte sie wert war, ' +
         'und ruf log_quick_task dann mit points auf.',
-      isError: true,
-    }
+    )
   }
   const note = typeof input.note === 'string' ? input.note.trim() : ''
   const booked = await store.createQuickTask(
@@ -260,12 +240,11 @@ async function logQuickTask(
   )
   if (!booked) {
     return {
-      result: 'Quick-Aufgabe nicht verbucht',
-      isError: true,
+      ...error('Quick-Aufgabe nicht verbucht'),
       summary: `✗ Quick-Aufgabe nicht verbucht: ${title}`,
     }
   }
-  return changedTask(
+  return oneChange(
     `Quick-Aufgabe verbucht: „${title}“, ${points} Punkte für dich.`,
     {
       summary: `✓ Quick-Aufgabe: ${title} (+${points} P)`,

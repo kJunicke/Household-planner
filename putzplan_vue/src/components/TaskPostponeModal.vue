@@ -7,6 +7,7 @@ import {
   formatPostponeDate,
   type PostponeOption,
 } from '@/lib/taskSchedule'
+import ModalShell from '@/components/ModalShell.vue'
 
 interface Props {
   task: Task
@@ -69,88 +70,77 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Aufgabe verschieben</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
+  <ModalShell title="Aufgabe verschieben" title-tag="h3" variant="backdrop" @close="handleClose">
+    <p class="postpone-intro">Wann soll „{{ props.task.title }}" wieder dran sein?</p>
 
-        <div class="modal-body">
-          <p class="postpone-intro">Wann soll „{{ props.task.title }}" wieder dran sein?</p>
+    <div v-if="hasIntervalOption" class="option-list">
+      <button
+        type="button"
+        class="option-btn"
+        :class="{ active: selectedOption === 'interval' }"
+        @click="selectOption('interval')"
+      >
+        <span class="option-label">Nach Intervall</span>
+        <span class="option-hint">in {{ props.task.recurrence_days }} Tagen</span>
+      </button>
+    </div>
 
-          <div v-if="hasIntervalOption" class="option-list">
-            <button
-              type="button"
-              class="option-btn"
-              :class="{ active: selectedOption === 'interval' }"
-              @click="selectOption('interval')"
-            >
-              <span class="option-label">Nach Intervall</span>
-              <span class="option-hint">in {{ props.task.recurrence_days }} Tagen</span>
-            </button>
-          </div>
-
-          <div class="custom-field">
-            <label for="postpone-days" class="form-label">Eigene Anzahl Tage</label>
-            <div class="days-row">
-              <input
-                id="postpone-days"
-                type="number"
-                inputmode="numeric"
-                class="form-control days-input"
-                :class="{ active: selectedOption === 'days' }"
-                v-model.number="customDays"
-                min="1"
-                step="1"
-                @input="handleDaysInput"
-                @focus="handleDaysInput"
-              />
-              <span class="days-unit">Tage</span>
-            </div>
-          </div>
-
-          <div class="custom-field">
-            <label for="postpone-date" class="form-label">Eigenes Datum</label>
-            <input
-              id="postpone-date"
-              type="date"
-              class="form-control"
-              :class="{ active: selectedOption === 'custom' }"
-              v-model="customDate"
-              :min="minDate"
-              @input="handleCustomInput"
-            />
-          </div>
-
-          <p class="target-preview">
-            <template v-if="targetLabel">
-              Wieder dran am <strong>{{ targetLabel }}</strong>
-            </template>
-            <template v-else>
-              Bitte eine Anzahl von mindestens 1 Tag oder ein Datum in der Zukunft wählen.
-            </template>
-          </p>
-
-          <p class="postpone-note">
-            Verschieben vergibt keine Punkte und erzeugt keinen Verlaufseintrag.<template
-              v-if="hasIntervalOption"
-            >
-              Das Intervall der Aufgabe bleibt unverändert.</template
-            >
-          </p>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="handleClose">Abbrechen</button>
-          <button class="btn btn-primary" :disabled="!targetDate" @click="handleConfirm">
-            Verschieben
-          </button>
-        </div>
+    <div class="custom-field">
+      <label for="postpone-days" class="form-label">Eigene Anzahl Tage</label>
+      <div class="days-row">
+        <input
+          id="postpone-days"
+          type="number"
+          inputmode="numeric"
+          class="form-control days-input"
+          :class="{ active: selectedOption === 'days' }"
+          v-model.number="customDays"
+          min="1"
+          step="1"
+          @input="handleDaysInput"
+          @focus="handleDaysInput"
+        />
+        <span class="days-unit">Tage</span>
       </div>
     </div>
-  </Teleport>
+
+    <div class="custom-field">
+      <label for="postpone-date" class="form-label">Eigenes Datum</label>
+      <input
+        id="postpone-date"
+        type="date"
+        class="form-control"
+        :class="{ active: selectedOption === 'custom' }"
+        v-model="customDate"
+        :min="minDate"
+        @input="handleCustomInput"
+      />
+    </div>
+
+    <p class="target-preview">
+      <template v-if="targetLabel">
+        Wieder dran am <strong>{{ targetLabel }}</strong>
+      </template>
+      <template v-else>
+        Bitte eine Anzahl von mindestens 1 Tag oder ein Datum in der Zukunft wählen.
+      </template>
+    </p>
+
+    <p class="postpone-note">
+      Verschieben vergibt keine Punkte und erzeugt keinen Verlaufseintrag.<template
+        v-if="hasIntervalOption"
+      >
+        Das Intervall der Aufgabe bleibt unverändert.</template
+      >
+    </p>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="handleClose">Abbrechen</button>
+      <button class="btn btn-primary" :disabled="!targetDate" @click="handleConfirm">
+        Verschieben
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

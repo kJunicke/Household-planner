@@ -17,7 +17,8 @@
     "lint:check": "eslint .",
     "test": "vitest run",
     "knip": "knip",
-    "format": "prettier --write src/"
+    "format": "prettier --write src/ *.ts scripts/",
+    "format:check": "prettier --check src/ *.ts scripts/"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.46.2",

@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Task } from '@/types/Task'
-import type { ListToolStores } from './listTools'
-import type { NotesToolStore } from './notesTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import type { ExpenseToolStores } from './expenseTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 
 interface FakeCompletion {
   completion_id: string
@@ -106,15 +101,7 @@ function fakeStore(tasks: Partial<Task>[] = [], { loaded = true } = {}) {
 type FakeStore = ReturnType<typeof fakeStore>
 
 const registry = (store: FakeStore) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: { tasks: store, household: {}, today: () => new Date() } as unknown as TaskToolStores,
-    expenses: {} as ExpenseToolStores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  })
+  testRegistry({ tasks: { tasks: store, household: {}, today: () => new Date() } })
 
 const run = (store: FakeStore, name: string, input: Record<string, unknown>) =>
   registry(store).execute(name, input)

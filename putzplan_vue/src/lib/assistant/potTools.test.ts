@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ListToolStores } from './listTools'
-import type { NotesToolStore } from './notesTools'
 import { potTools, type PotToolStores } from './potTools'
-import type { ShoppingToolStore } from './shoppingTools'
-import type { TaskToolStores } from './taskTools'
-import { assistantTools } from './tools'
+import { testRegistry } from './testRegistry'
 import type { Pot, PotExpense, PotParticipant, PotRepayment } from '@/types/Pot'
 
 const HOUSEHOLD_POT: Pot = {
@@ -103,15 +99,7 @@ function fakeStores({
 }
 
 const run = (stores: PotToolStores, name: string, input: Record<string, unknown>) =>
-  assistantTools({
-    shopping: { lists: [], items: [] } as unknown as ShoppingToolStore,
-    lists: {} as ListToolStores,
-    notes: { notes: [] } as unknown as NotesToolStore,
-    tasks: {} as TaskToolStores,
-    pots: stores,
-    goToPage: () => {},
-    currentUserId: () => 'me',
-  }).execute(name, input)
+  testRegistry({ pots: stores }).execute(name, input)
 
 const potNamed = (state: { pots: Pot[] }, name: string) => state.pots.find((p) => p.name === name)
 
@@ -327,6 +315,10 @@ describe('delete_pot', () => {
   it('shows the card for an empty pot and deletes it only on confirm', async () => {
     const { state, stores } = fakeStores({ participants: people })
     const outcome = await run(stores, 'delete_pot', { pot_id: 'ski' })
+    expect(outcome).toEqual({
+      result: 'Wartet auf die Bestätigung des Nutzers.',
+      deleteCard: expect.anything(),
+    })
     expect(outcome.deleteCard!.what).toBe('Topf „Skiurlaub“ (leer)')
     expect(potNamed(state, 'Skiurlaub')).toBeDefined()
     const confirmed = await outcome.deleteCard!.confirm()
