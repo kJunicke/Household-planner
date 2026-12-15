@@ -11,6 +11,7 @@ import BringThingRow from '@/components/BringThingRow.vue'
 import ListEditModal from '@/components/ListEditModal.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
+import ModalShell from '@/components/ModalShell.vue'
 import { FLASH_CLASS, useFlash } from '@/lib/assistant/flash'
 import { flashedBringIds } from '@/lib/assistant/followApp'
 import { coverage } from '@/lib/bringRules'
@@ -208,38 +209,37 @@ const deleteList = async (id: string) => {
     @close="editingList = null"
   />
 
-  <Teleport to="body">
-    <div v-if="showCreate" class="modal-overlay" @click.self="showCreate = false">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">Neue Mitbringliste</h5>
-          <button class="btn-close" aria-label="Schließen" @click="showCreate = false"></button>
-        </div>
-        <div class="modal-body">
-          <label class="form-label" for="bring-list-name">Name</label>
-          <input
-            id="bring-list-name"
-            v-model="newListName"
-            class="form-control"
-            placeholder="z.B. Grillen im Garten, Geburtstag…"
-            :maxlength="BRING_LIST_NAME_MAX_LENGTH"
-            autofocus
-            @keyup.enter="createList"
-          />
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showCreate = false">Abbrechen</button>
-          <button
-            class="btn btn-primary"
-            :disabled="!newListName.trim() || creating"
-            @click="createList"
-          >
-            <i class="bi bi-plus-lg me-1"></i> Erstellen
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  <ModalShell
+    :open="showCreate"
+    title="Neue Mitbringliste"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    pass-content-clicks
+    @close="showCreate = false"
+  >
+    <label class="form-label" for="bring-list-name">Name</label>
+    <input
+      id="bring-list-name"
+      v-model="newListName"
+      class="form-control"
+      placeholder="z.B. Grillen im Garten, Geburtstag…"
+      :maxlength="BRING_LIST_NAME_MAX_LENGTH"
+      autofocus
+      @keyup.enter="createList"
+    />
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="showCreate = false">Abbrechen</button>
+      <button
+        class="btn btn-primary"
+        :disabled="!newListName.trim() || creating"
+        @click="createList"
+      >
+        <i class="bi bi-plus-lg me-1"></i> Erstellen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

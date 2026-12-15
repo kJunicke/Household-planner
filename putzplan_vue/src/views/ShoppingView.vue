@@ -19,6 +19,7 @@ import CategoryEditModal from '@/components/CategoryEditModal.vue'
 import CategoryCombobox from '@/components/CategoryCombobox.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import ListChipBar from '@/components/ListChipBar.vue'
+import ModalShell from '@/components/ModalShell.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
 import { clampQuantity } from '@/lib/clampQuantity'
 import { useGuestShareStore } from '@/stores/guestShareStore'
@@ -890,33 +891,31 @@ onUnmounted(() => {
   />
 
   <!-- Neue Liste erstellen Modal -->
-  <Teleport to="body">
-    <div v-if="showCreateListModal" class="modal-overlay" @click.self="closeCreateListModal">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Neue Einkaufsliste</h5>
-          <button class="btn-close" @click="closeCreateListModal" aria-label="Schließen"></button>
-        </div>
-        <div class="modal-body">
-          <input
-            v-model="newListName"
-            type="text"
-            class="form-control"
-            placeholder="z.B. Edeka, Asia Markt, Bestellen…"
-            maxlength="100"
-            @keyup.enter="handleCreateList"
-            autofocus
-          />
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="closeCreateListModal">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleCreateList" :disabled="!newListName.trim()">
-            <i class="bi bi-plus-lg me-1"></i> Erstellen
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  <ModalShell
+    :open="showCreateListModal"
+    title="Neue Einkaufsliste"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="closeCreateListModal"
+  >
+    <input
+      v-model="newListName"
+      type="text"
+      class="form-control"
+      placeholder="z.B. Edeka, Asia Markt, Bestellen…"
+      maxlength="100"
+      @keyup.enter="handleCreateList"
+      autofocus
+    />
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="closeCreateListModal">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleCreateList" :disabled="!newListName.trim()">
+        <i class="bi bi-plus-lg me-1"></i> Erstellen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
