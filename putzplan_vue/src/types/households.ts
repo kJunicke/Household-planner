@@ -25,3 +25,28 @@ export interface HouseholdMember {
   user_color: string // Hex color code for user (e.g., '#4A90E2')
   joined_at?: string // Optional für Queries
 }
+
+/**
+ * Eine Erledigung der laufenden Woche mit dem, was ihre Punkte bestimmt —
+ * Grundlage der Wochen-Kennzahlen im Haushalts-Store.
+ */
+export interface CompletionWithEffort {
+  user_id: string
+  task_id: string
+  completed_at: string
+  effort_override: number | null
+  tasks: {
+    effort: number | null
+    household_id?: string
+    /** Für die Daily Quests (`questDoneToday`); optimistische Einträge kennen ihn nicht. */
+    title?: string
+  } | null
+}
+
+/** Beitrag eines Mitglieds zum gemeinsamen Wochenziel (Statusleiste). */
+export interface WeeklyContribution {
+  userId: string
+  name: string
+  color: string
+  points: number
+}

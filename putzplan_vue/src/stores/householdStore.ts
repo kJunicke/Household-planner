@@ -1,10 +1,9 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { supabase } from '@/lib/supabase'
-import type { Household, HouseholdMember } from '@/types/households'
+import type { CompletionWithEffort, Household, HouseholdMember } from '@/types/households'
 import { useAuthStore } from './authStore'
 import { useToastStore } from './toastStore'
-import { DEFAULT_MEMBER_COLOR } from '@/lib/memberColors'
 import { DISPLAY_NAME_MAX_LENGTH, HOUSEHOLD_NAME_MAX_LENGTH } from '@/lib/limits'
 import {
   DEFAULT_EUROS_PER_POINT,
@@ -32,6 +31,10 @@ import {
   writeCachedHousehold,
 } from '@/lib/householdCache'
 import { normalizeHouseholdName } from '@/lib/householdName'
+import {
+  weeklyContributions as computeWeeklyContributions,
+  weeklyPointsByUser as computeWeeklyPointsByUser,
+} from '@/lib/weeklyPoints'
 
 /** `localStorage`, oder `null`, wo schon der Zugriff wirft (gesperrter Speicher). */
 const browserStorage = (): Storage | null => {
@@ -49,19 +52,6 @@ export const MAX_WEEKLY_GOAL_POINTS = 1000
 /** Anzeigename beim Anlegen/Beitreten: lokaler Teil der E-Mail, gekürzt. */
 const defaultDisplayName = (email: string | undefined): string =>
   (email?.split('@')[0] || 'Unbekannt').slice(0, DISPLAY_NAME_MAX_LENGTH)
-
-interface CompletionWithEffort {
-  user_id: string
-  task_id: string
-  completed_at: string
-  effort_override: number | null
-  tasks: {
-    effort: number | null
-    household_id?: string
-    /** Für die Daily Quests (`questDoneToday`); optimistische Einträge kennen ihn nicht. */
-    title?: string
-  } | null
-}
 
 export const useHouseholdStore = defineStore('household', () => {
   // State
@@ -498,40 +488,17 @@ export const useHouseholdStore = defineStore('household', () => {
   }
 
   // Berechne wöchentliche Punkte pro User
-  const weeklyPointsByUser = computed(() => {
-    const pointsMap = new Map<string, number>()
-
-    effectiveWeeklyCompletions.value.forEach((completion: CompletionWithEffort) => {
-      // Priorisiere effort_override, dann task.effort, Fallback 1
-      const taskEffort = completion.tasks?.effort ?? 1
-      const effort = completion.effort_override ?? taskEffort
-      const current = pointsMap.get(completion.user_id) || 0
-      pointsMap.set(completion.user_id, current + effort)
-    })
-
-    return pointsMap
-  })
+  const weeklyPointsByUser = computed(() =>
+    computeWeeklyPointsByUser(effectiveWeeklyCompletions.value),
+  )
 
   /**
    * Beiträge zum gemeinsamen Wochenziel — die Datengrundlage der Statusleiste.
-   *
-   * **Keine Rangliste.** Die Reihenfolge ist die der Mitgliederliste und hängt
-   * nie an der Punktzahl; es gibt keinen Rang und keine Sortierung.
-   *
-   * Aufgebaut wird über `householdMembers`, NICHT über die Completions: wer die
-   * Segmente aus den Erledigungen ableitet, verliert genau das Mitglied, das
-   * diese Woche noch nichts getan hat — und niemandem fällt es auf, solange
-   * alle fleißig sind. Jedes Mitglied erscheint, notfalls mit 0.
+   * Keine Rangliste, jedes Mitglied erscheint (→ `@/lib/weeklyPoints`).
    */
-  const weeklyContributions = computed(() => {
-    const points = weeklyPointsByUser.value
-    return householdMembers.value.map((member) => ({
-      userId: member.user_id,
-      name: member.display_name || 'Unbekannt',
-      color: member.user_color || DEFAULT_MEMBER_COLOR,
-      points: points.get(member.user_id) || 0,
-    }))
-  })
+  const weeklyContributions = computed(() =>
+    computeWeeklyContributions(householdMembers.value, weeklyPointsByUser.value),
+  )
 
   /** Punkte des ganzen Haushalts in der laufenden Woche. */
   const weeklyTotalPoints = computed(() =>

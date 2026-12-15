@@ -1,12 +1,12 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { PointBenchmark } from '@/types/PointBenchmark'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
-import { onSessionEnd } from '@/lib/sessionEnd'
+import { createHouseholdScope } from '@/lib/householdScope'
 import { isInFlight, isNetworkError, revertRows, runOptimistic } from '@/lib/optimistic'
 import { duplicatePointsMessage } from '@/lib/pointBenchmarks'
+import { preferInFlightLocal } from '@/lib/rowMerge'
 import { quickOptions } from '@/lib/taskPoints'
 import { useHouseholdStore } from './householdStore'
 import { useToastStore } from './toastStore'
@@ -37,10 +37,7 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
   const benchmarks = ref<PointBenchmark[]>([])
   const loaded = ref(false)
 
-  let channel: RealtimeChannel | null = null
-  let visibilityHandler: (() => void) | null = null
-  // Antworten eines Ladelaufs für einen inzwischen verlassenen Haushalt verwerfen.
-  let activeHouseholdId: string | null = null
+  const scope = createHouseholdScope()
 
   /** Punktzahlen der Schnelloptionen, aufsteigend (vor dem ersten Laden der Startbestand). */
   const quickOptionPoints = computed(() =>
@@ -48,14 +45,14 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
   )
 
   const load = async () => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return
     const { data, error } = await supabase
       .from('point_benchmarks')
       .select('*')
       .eq('household_id', householdId)
       .order('points', { ascending: true })
-    if (householdId !== activeHouseholdId) return
+    if (householdId !== scope.current()) return
     if (error) {
       // Kein Toast: die Punktwahl funktioniert ohne Richtwerte weiter (freies
       // Feld, Startbestand als Knöpfe); der nächste Beitritt lädt erneut.
@@ -66,11 +63,12 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
     // lokale Stand ganz — vorhanden (Anlegen, Ändern) wie fehlend (Löschen).
     // Sonst verschwände ein gerade angelegter Richtwert kurz, oder ein
     // gelöschter käme zurück.
-    const fresh = (data ?? []) as PointBenchmark[]
-    benchmarks.value = [
-      ...fresh.filter((b) => !isInFlight(b.benchmark_id)),
-      ...benchmarks.value.filter((b) => isInFlight(b.benchmark_id)),
-    ]
+    benchmarks.value = preferInFlightLocal(
+      (data ?? []) as PointBenchmark[],
+      benchmarks.value,
+      (b) => b.benchmark_id,
+      isInFlight,
+    )
     loaded.value = true
   }
 
@@ -84,54 +82,29 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
     benchmarks.value = benchmarks.value.filter((b) => b.benchmark_id !== benchmarkId)
   }
 
-  const unsubscribe = () => {
-    if (channel) {
-      supabase.removeChannel(channel)
-      channel = null
-    }
-    if (visibilityHandler) {
-      document.removeEventListener('visibilitychange', visibilityHandler)
-      visibilityHandler = null
-    }
-  }
+  const channel = (householdId: string) =>
+    supabase.channel(`point-benchmarks-${householdId}-${Date.now()}`).on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'point_benchmarks',
+        filter: `household_id=eq.${householdId}`,
+      },
+      (payload) => {
+        // Echo eigener, noch laufender Mutationen überspringen: das Echo des
+        // ersten von zwei schnellen Umschaltern zöge den Schalter zurück.
+        if (payload.eventType === 'DELETE') {
+          const id = (payload.old as PointBenchmark).benchmark_id
+          if (!isInFlight(id)) removeLocal(id)
+        } else {
+          const row = payload.new as PointBenchmark
+          if (!isInFlight(row.benchmark_id)) upsertLocal(row)
+        }
+      },
+    )
 
-  const subscribe = (householdId: string) => {
-    unsubscribe()
-    channel = supabase
-      .channel(`point-benchmarks-${householdId}-${Date.now()}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'point_benchmarks',
-          filter: `household_id=eq.${householdId}`,
-        },
-        (payload) => {
-          // Echo eigener, noch laufender Mutationen überspringen: das Echo des
-          // ersten von zwei schnellen Umschaltern zöge den Schalter zurück.
-          if (payload.eventType === 'DELETE') {
-            const id = (payload.old as PointBenchmark).benchmark_id
-            if (!isInFlight(id)) removeLocal(id)
-          } else {
-            const row = payload.new as PointBenchmark
-            if (!isInFlight(row.benchmark_id)) upsertLocal(row)
-          }
-        },
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void load()
-      })
-
-    visibilityHandler = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    document.addEventListener('visibilitychange', visibilityHandler)
-  }
-
-  const reset = () => {
-    unsubscribe()
-    activeHouseholdId = null
+  const clear = () => {
     benchmarks.value = []
     loaded.value = false
   }
@@ -155,7 +128,7 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
    * trifft, statt eine zweite anzulegen.
    */
   const createBenchmark = (points: number, isQuickOption: boolean): boolean => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return false
     const toastStore = useToastStore()
     const row: PointBenchmark = {
@@ -283,20 +256,13 @@ export const usePointBenchmarkStore = defineStore('pointBenchmark', () => {
   }
 
   const householdStore = useHouseholdStore()
-  watch(
-    () => householdStore.currentHousehold?.household_id ?? null,
-    (householdId) => {
-      if (householdId === activeHouseholdId) return
-      reset()
-      if (!householdId) return
-      activeHouseholdId = householdId
-      subscribe(householdId)
-    },
-    { immediate: true },
-  )
-
-  // Session-Ende: Richtwerte gehören dem Haushalt des abgemeldeten Kontos.
-  onSessionEnd(reset)
+  // Räumt auch beim Session-Ende ab: Richtwerte gehören dem Haushalt des
+  // abgemeldeten Kontos.
+  scope.follow(() => householdStore.currentHousehold?.household_id ?? null, {
+    channel,
+    load,
+    clear,
+  })
 
   return {
     benchmarks,

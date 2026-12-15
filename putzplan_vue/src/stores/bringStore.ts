@@ -1,15 +1,11 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 import { defineStore } from 'pinia'
-import type {
-  PostgrestError,
-  RealtimeChannel,
-  RealtimePostgresChangesPayload,
-} from '@supabase/supabase-js'
+import type { PostgrestError, RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import type { BringList, BringParticipant, BringShare, BringThing } from '@/types/Bring'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
-import { onSessionEnd } from '@/lib/sessionEnd'
-import { rememberGuestParticipant, rememberedGuestParticipant } from '@/lib/guestIdentity'
+import { createHouseholdScope } from '@/lib/householdScope'
+import { useGuestParticipantChoice } from '@/lib/guestParticipant'
 import { isInFlight, runOptimistic } from '@/lib/optimistic'
 import { mergeLoadedRows, type ChangeDuringLoad } from '@/lib/rowMerge'
 import { sameThing, sortThings, withCount } from '@/lib/bringRules'
@@ -96,8 +92,7 @@ export const useBringStore = defineStore('bring', () => {
   const loaded = ref(false)
   const openListId = ref<string | null>(null)
 
-  let channel: RealtimeChannel | null = null
-  let activeHouseholdId: string | null = null
+  const scope = createHouseholdScope()
 
   const authStore = useAuthStore()
   const householdStore = useHouseholdStore()
@@ -123,14 +118,11 @@ export const useBringStore = defineStore('bring', () => {
   const thingsOf = (listId: string): BringThing[] =>
     sortThings(thingTable.rows.value.filter((t) => t.list_id === listId))
 
-  // Der Browser-Speicher ist nicht reaktiv: jede Wahl zählt hoch, damit die Anzeigen neu rechnen.
-  const guestChoices = ref(0)
+  const guestChoice = useGuestParticipantChoice()
 
   /** Gast: „Das bin ich“. */
-  const chooseGuestParticipant = (listId: string, participantId: string) => {
-    rememberGuestParticipant(localStorage, listId, participantId)
-    guestChoices.value++
-  }
+  const chooseGuestParticipant = (listId: string, participantId: string) =>
+    guestChoice.choose(listId, participantId)
 
   /**
    * Der eigene Teilnehmer auf einer Liste, falls man einer ist: bei Mitgliedern
@@ -138,9 +130,7 @@ export const useBringStore = defineStore('bring', () => {
    */
   const myParticipantId = (listId: string): string | null => {
     if (authStore.isGuest) {
-      void guestChoices.value
-      return rememberedGuestParticipant(
-        localStorage,
+      return guestChoice.chosen(
         listId,
         participantTable.rows.value
           .filter((p) => p.list_id === listId)
@@ -198,12 +188,12 @@ export const useBringStore = defineStore('bring', () => {
   const joinLists = async (householdId: string) => {
     const { data, error } = await supabase.rpc('join_bring_lists')
     if (error) throw error
-    if (householdId !== activeHouseholdId) return
+    if (householdId !== scope.current()) return
     for (const participant of data as BringParticipant[]) participantTable.put(participant)
   }
 
   const load = async () => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return
     try {
       const applyLoaded = await Promise.all([
@@ -212,7 +202,7 @@ export const useBringStore = defineStore('bring', () => {
         thingTable.fetch(householdId),
         shareTable.fetch(householdId),
       ])
-      if (householdId !== activeHouseholdId) return
+      if (householdId !== scope.current()) return
       for (const apply of applyLoaded) apply()
       loaded.value = true
       if (!authStore.isGuest && lists.value.some((l) => !myParticipantId(l.list_id))) {
@@ -226,15 +216,7 @@ export const useBringStore = defineStore('bring', () => {
     }
   }
 
-  const onVisible = () => {
-    if (document.visibilityState === 'visible') void load()
-  }
-
-  const reset = () => {
-    if (channel) void supabase.removeChannel(channel)
-    channel = null
-    document.removeEventListener('visibilitychange', onVisible)
-    activeHouseholdId = null
+  const clear = () => {
     loaded.value = false
     listTable.rows.value = []
     participantTable.rows.value = []
@@ -242,7 +224,7 @@ export const useBringStore = defineStore('bring', () => {
     shareTable.rows.value = []
   }
 
-  const subscribe = (householdId: string) => {
+  const channel = (householdId: string) => {
     const on = (table: string) =>
       ({
         event: '*',
@@ -250,16 +232,12 @@ export const useBringStore = defineStore('bring', () => {
         table,
         filter: `household_id=eq.${householdId}`,
       }) as const
-    channel = supabase
+    return supabase
       .channel(`bring-${householdId}-${Date.now()}`)
       .on('postgres_changes', on(listTable.table), listTable.receive)
       .on('postgres_changes', on(participantTable.table), participantTable.receive)
       .on('postgres_changes', on(thingTable.table), thingTable.receive)
       .on('postgres_changes', on(shareTable.table), shareTable.receive)
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void load()
-      })
-    document.addEventListener('visibilitychange', onVisible)
   }
 
   // ---------------------------------------------------------------
@@ -275,7 +253,7 @@ export const useBringStore = defineStore('bring', () => {
   const createList = async (name: string): Promise<BringList | false> => {
     const { data, error } = await supabase
       .from('bring_lists')
-      .insert({ list_id: newId(), household_id: activeHouseholdId, name: name.trim() })
+      .insert({ list_id: newId(), household_id: scope.current(), name: name.trim() })
       .select()
       .single<BringList>()
     if (error) return failed('Liste konnte nicht erstellt werden', error)
@@ -566,19 +544,11 @@ export const useBringStore = defineStore('bring', () => {
     }
   }
 
-  watch(
-    () => householdStore.currentHousehold?.household_id ?? null,
-    (householdId) => {
-      if (householdId === activeHouseholdId) return
-      reset()
-      if (!householdId) return
-      activeHouseholdId = householdId
-      subscribe(householdId)
-    },
-    { immediate: true },
-  )
-
-  onSessionEnd(reset)
+  scope.follow(() => householdStore.currentHousehold?.household_id ?? null, {
+    channel,
+    load,
+    clear,
+  })
 
   return {
     loaded,
