@@ -45,6 +45,7 @@ import { kindOfTaskType, rotationOf, subtaskColumns } from '@/lib/wallLayout'
 import { useTearGesture } from '@/composables/useTearGesture'
 import { useDirectionPress, type PressDirection } from '@/composables/useDirectionPress'
 import { flyPoints } from '@/lib/pointsFlight'
+import { MINI_TEAR_TILT, noteTearTransform, tearTransform } from '@/lib/tearTransform'
 import { offerScrap } from '@/composables/useTornScrap'
 import WallDirectionMenu from './WallDirectionMenu.vue'
 import {
@@ -466,9 +467,8 @@ watch(isNoteTearing, (active) => {
  */
 const miniStyle = (subtaskId: string): Record<string, string> | undefined => {
   if (tearActiveId.value !== subtaskId) return undefined
-  const pull = tearPull.value
   return {
-    transform: `translate(${(pull * 0.1).toFixed(1)}px, ${pull.toFixed(1)}px) rotate(${Math.min(9, pull * 0.11).toFixed(2)}deg)`,
+    transform: tearTransform(tearPull.value, MINI_TEAR_TILT),
     zIndex: '3',
     boxShadow: '4px 6px 0 rgba(36, 31, 26, 0.34)',
   }
@@ -702,11 +702,7 @@ const isAssigned = computed(() => ownerColor.value !== null)
  */
 const noteStyle = computed((): Record<string, string> => {
   const pull = isNoteTearing.value ? tearPull.value : 0
-  const transform =
-    pull > 0
-      ? `translate(${(pull * 0.1).toFixed(1)}px, ${pull.toFixed(1)}px) rotate(${(rotation.value + Math.min(9, pull * 0.09)).toFixed(2)}deg)`
-      : `rotate(${rotation.value.toFixed(2)}deg)`
-  const style: Record<string, string> = { transform }
+  const style: Record<string, string> = { transform: noteTearTransform(rotation.value, pull) }
   if (ownerColor.value) style['--owner'] = ownerColor.value
   return style
 })

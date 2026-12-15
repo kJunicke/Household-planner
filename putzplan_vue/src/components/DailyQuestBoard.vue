@@ -22,6 +22,7 @@ import {
   type DailyQuest,
 } from '@/lib/dailyQuests'
 import { flyPoints } from '@/lib/pointsFlight'
+import { tearTransform } from '@/lib/tearTransform'
 import { useTearGesture } from '@/composables/useTearGesture'
 import { offerScrap } from '@/composables/useTornScrap'
 import { useAuthStore } from '@/stores/authStore'
@@ -249,10 +250,7 @@ const TILT = -0.6
 /** Der Aushang folgt dem Finger, wie ein Zettel beim Abreißen. */
 const questStyle = (quest: DailyQuest): Record<string, string> | undefined => {
   if (tearActiveId.value !== quest.id) return undefined
-  const pull = tearPull.value
-  return {
-    transform: `translate(${(pull * 0.1).toFixed(1)}px, ${pull.toFixed(1)}px) rotate(${(TILT + Math.min(6, pull * 0.06)).toFixed(2)}deg)`,
-  }
+  return { transform: tearTransform(tearPull.value, { rest: TILT, perPx: 0.06, max: 6 }) }
 }
 
 const isTearReady = (quest: DailyQuest) =>
