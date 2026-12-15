@@ -27,7 +27,7 @@ export const DAILY_QUESTS: readonly DailyQuest[] = [
 
 /**
  * Das Monster des Tages: jeden Tag ein anderes, für alle im Haushalt dasselbe.
- * Die Zeichnung steht in `DailyQuestBoard.vue`, unter derselben `id`.
+ * Die Zeichnung steht in `questMonsterArt.ts`, unter derselben `id`.
  */
 export interface QuestMonster {
   id: string
