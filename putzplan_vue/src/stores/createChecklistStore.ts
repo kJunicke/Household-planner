@@ -19,6 +19,7 @@ import {
   incrementPatch,
   quantityPatch,
 } from '@/lib/checklistRules'
+import { preferRealRows, suggestCategory } from '@/lib/listCategories'
 import { createMutationQueue } from '@/lib/mutationQueue'
 import { keepPendingLocal } from '@/lib/rowMerge'
 import { pendingCategoryIds } from '@/lib/queueRetry'
@@ -140,23 +141,11 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
      */
     const currentListCategories = computed<CategoryRow[]>(() => {
       if (!currentListId.value) return []
-      const sorted = categories.value
-        .filter((c) => c.list_id === currentListId.value)
-        .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
-
-      const byKey = new Map<string, CategoryRow>()
-      for (const row of sorted) {
-        const key = normalizeCategoryName(row.name)
-        const seen = byKey.get(key)
-        if (!seen) {
-          byKey.set(key, row)
-          continue
-        }
-        if (seen.category_id.startsWith('temp_') && !row.category_id.startsWith('temp_')) {
-          byKey.set(key, row)
-        }
-      }
-      return sorted.filter((row) => byKey.get(normalizeCategoryName(row.name)) === row)
+      return preferRealRows(
+        categories.value
+          .filter((c) => c.list_id === currentListId.value)
+          .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+      )
     })
 
     /** Vorschläge für die Kategorie-Combobox: eigene Liste zuerst, fremde mit Herkunft. */
@@ -882,17 +871,8 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
      * desselben Namens in der aktuellen Liste, sonst in den übrigen Listen des
      * Haushalts, sonst keiner.
      */
-    const suggestCategoryFor = (itemName: string): string | null => {
-      const key = normalizeCategoryName(itemName)
-      if (!key) return null
-
-      const matches = items.value
-        .filter((i) => normalizeCategoryName(i.name) === key && i.category)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-
-      const inCurrentList = matches.find((i) => i.list_id === currentListId.value)
-      return (inCurrentList ?? matches[0])?.category ?? null
-    }
+    const suggestCategoryFor = (itemName: string): string | null =>
+      suggestCategory(items.value, itemName, currentListId.value, (i) => i.created_at)
 
     /**
      * Fremde Listen, die Einträge mit diesem Kategorienamen haben. Neueste

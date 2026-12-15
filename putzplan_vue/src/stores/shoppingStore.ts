@@ -12,6 +12,7 @@ import {
   compareCategoryGroups,
   buildCategoryOptions,
 } from '@/lib/categoryOrder'
+import { suggestCategory } from '@/lib/listCategories'
 import { pendingCategoryIds, runQueuePass, type QueuePassResult } from '@/lib/queueRetry'
 import { keepPendingLocal } from '@/lib/rowMerge'
 import { withStatus } from '@/lib/networkError'
@@ -1276,20 +1277,13 @@ export const useShoppingStore = defineStore('shopping', () => {
    * desselben Namens in der aktuellen Liste, sonst in den übrigen Listen des
    * Haushalts, sonst keiner.
    */
-  const suggestCategoryFor = (productName: string): string | null => {
-    const key = normalizeCategoryName(productName)
-    if (!key) return null
-
-    const byRecency = (a: ShoppingItem, b: ShoppingItem) =>
-      (b.last_purchased_at ?? b.created_at).localeCompare(a.last_purchased_at ?? a.created_at)
-
-    const matches = items.value
-      .filter((i) => normalizeCategoryName(i.name) === key && i.category)
-      .sort(byRecency)
-
-    const inCurrentList = matches.find((i) => i.list_id === currentListId.value)
-    return (inCurrentList ?? matches[0])?.category ?? null
-  }
+  const suggestCategoryFor = (productName: string): string | null =>
+    suggestCategory(
+      items.value,
+      productName,
+      currentListId.value,
+      (i) => i.last_purchased_at ?? i.created_at,
+    )
 
   // ============================================================================
   // REALTIME
