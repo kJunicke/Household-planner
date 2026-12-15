@@ -16,7 +16,7 @@ import {
   type PendingJoin,
 } from '@/lib/potLedger'
 import { currentParticipants, wholeGroup } from '@/lib/potRules'
-import { rememberGuestParticipant, rememberedGuestParticipant } from '@/lib/guestIdentity'
+import { useGuestParticipantChoice } from '@/lib/guestParticipant'
 import { useAuthStore } from './authStore'
 import { useHouseholdStore } from './householdStore'
 import { useToastStore } from './toastStore'
@@ -196,9 +196,7 @@ export const usePotStore = defineStore('pot', () => {
   const participantExists = (participantId: string | null): boolean =>
     participants.value.some((x) => x.participant_id === participantId)
 
-  // Der Browser-Speicher ist nicht reaktiv: jede Wahl zählt diesen Zähler
-  // hoch, damit Anzeigen, die vom eigenen Teilnehmer abhängen, neu rechnen.
-  const guestChoiceVersion = ref(0)
+  const guestChoice = useGuestParticipantChoice()
 
   /**
    * Der eigene Teilnehmer in einem Topf, falls man einer ist. Mitglieder sind
@@ -207,9 +205,7 @@ export const usePotStore = defineStore('pot', () => {
    */
   const myParticipantId = (potId: string): string | null => {
     if (authStore.isGuest) {
-      void guestChoiceVersion.value
-      return rememberedGuestParticipant(
-        localStorage,
+      return guestChoice.chosen(
         potId,
         participants.value.filter((p) => p.pot_id === potId).map((p) => p.participant_id),
       )
@@ -224,10 +220,8 @@ export const usePotStore = defineStore('pot', () => {
    * Gast: „Das bin ich“ — Wahl aus der Teilnehmerliste oder nach „Ich bin neu“;
    * eine neue Wahl ersetzt die alte (Wechseln).
    */
-  const chooseGuestParticipant = (potId: string, participantId: string) => {
-    rememberGuestParticipant(localStorage, potId, participantId)
-    guestChoiceVersion.value++
-  }
+  const chooseGuestParticipant = (potId: string, participantId: string) =>
+    guestChoice.choose(potId, participantId)
 
   // ---------------------------------------------------------------
   // Laden und Realtime
