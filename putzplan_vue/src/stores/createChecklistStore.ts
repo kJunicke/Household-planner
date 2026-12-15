@@ -19,10 +19,15 @@ import {
   incrementPatch,
   quantityPatch,
 } from '@/lib/checklistRules'
-import { preferRealRows, suggestCategory } from '@/lib/listCategories'
+import {
+  mergeLoadedCategories,
+  preferRealRows,
+  rowsInCategory,
+  suggestCategory,
+} from '@/lib/listCategories'
+import { createListCategorySync } from '@/lib/listCategorySync'
 import { createMutationQueue } from '@/lib/mutationQueue'
 import { keepPendingLocal } from '@/lib/rowMerge'
-import { pendingCategoryIds } from '@/lib/queueRetry'
 import { withStatus } from '@/lib/networkError'
 import { legacyListsBelong, queueOwner } from '@/lib/queueStorage'
 import { supabase } from '@/lib/supabase'
@@ -112,6 +117,14 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
       },
       ownsLegacy: (legacy) => legacyListsBelong(legacy, new Set(lists.value.map((l) => l.list_id))),
       successToast: labels.syncSuccess,
+    })
+
+    // Kategorie-Mutationen und Realtime der Kategorientabelle: gemeinsam mit dem Einkauf.
+    const categorySync = createListCategorySync({
+      table: categoriesTable,
+      categories,
+      queue,
+      householdId: () => useHouseholdStore().currentHousehold!.household_id,
     })
 
     const hasPendingMutations = queue.hasPending
@@ -239,114 +252,9 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
       items.value = items.value.filter((i) => i.item_id !== itemId)
     }
 
-    /**
-     * Nach dem Sync die optimistische Kategorienzeile durch die echte ersetzen
-     * und alle noch wartenden Mutationen auf die neue ID umbiegen.
-     *
-     * Der Name bleibt der lokale: offline anlegen ("Bad") und sofort
-     * umbenennen ("Badezimmer") erzeugt ein `update`, das noch in der
-     * Warteschlange wartet, während der Server hier mit dem alten Namen
-     * ("Bad") antwortet. Übernähmen wir `real.name`, würde die Zeile kurz
-     * auf "Bad" zurückspringen, bis das wartende Update durchläuft — die
-     * Einträge tragen aber schon "Badezimmer". Also den lokalen Namen halten,
-     * falls es die temp-Zeile noch gibt.
-     *
-     * Gibt es die temp-Zeile lokal nicht mehr, hat der Nutzer sie offline
-     * schon wieder gelöscht — das `delete` wartet noch in der Warteschlange,
-     * weil es erst nach diesem `create` drankommt. Dann darf die echte Zeile
-     * nicht in `categories.value` landen (sie wäre sofort wieder sichtbar,
-     * bis der nächste Neuabgleich sie entfernt); nur die Warteschlange wird
-     * umgebogen, damit das wartende `delete` die echte ID statt der temp-ID trifft.
-     */
-    const reconcileTempCategory = (temp: string, real: CategoryRow) => {
-      const localRow = categories.value.find((c) => c.category_id === temp)
-
-      if (localRow) {
-        const merged = { ...real, name: localRow.name ?? real.name }
-        const realExists = categories.value.some((c) => c.category_id === real.category_id)
-        categories.value = categories.value.filter(
-          (c) => c.category_id !== temp && (!realExists || c.category_id !== real.category_id),
-        )
-        categories.value.push(merged)
-      }
-
-      queue.rewrite((m) => {
-        if (m.payload.categoryId === temp) m.payload.categoryId = real.category_id
-      })
-    }
-
     // ==========================================================================
     // Queue-Verarbeitung
     // ==========================================================================
-
-    /**
-     * Kategorien-Mutationen. Ein Verstoß gegen die Namens-Eindeutigkeit gilt als
-     * Erfolg: Es gibt die Kategorie bereits (zweites Gerät, doppelter Offline-Sync),
-     * also still mit der bestehenden Zeile verschmelzen statt zu meckern.
-     */
-    const processCategoryMutation = async (m: PendingMutation): Promise<boolean> => {
-      const householdStore = useHouseholdStore()
-      const { categoryId, tempCategoryId } = m.payload
-
-      if (m.operation === 'create') {
-        const listId = m.payload.listId!
-        const name = m.payload.name!
-        const { data, error, status } = await supabase
-          .from(categoriesTable)
-          .insert({
-            household_id: householdStore.currentHousehold!.household_id,
-            list_id: listId,
-            name,
-            sort_order: m.payload.sortOrder ?? 0,
-          })
-          .select()
-          .single()
-
-        if (error) {
-          if (error.code !== '23505') throw withStatus(error, status)
-          const { data: existing } = await supabase
-            .from(categoriesTable)
-            .select('*')
-            .eq('list_id', listId)
-            .ilike('name', name)
-            .single()
-          if (existing && tempCategoryId) reconcileTempCategory(tempCategoryId, existing)
-          return true
-        }
-
-        if (tempCategoryId && data) reconcileTempCategory(tempCategoryId, data)
-        return true
-      }
-
-      if (m.operation === 'update') {
-        const { error, status } = await supabase
-          .from(categoriesTable)
-          .update(m.payload.updates!)
-          .eq('category_id', categoryId!)
-        if (error && error.code !== '23505') throw withStatus(error, status)
-        if (error) {
-          // Der neue Name gehört schon einer anderen Zeile dieser Liste:
-          // verschmelzen. Die Einträge folgen dem Namen über ihre eigenen
-          // wartenden Mutationen; die umbenannte Zeile bliebe sonst auf dem
-          // Server unter dem alten Namen stehen und käme beim Neuabgleich als
-          // leere Kategorie zurück.
-          const { error: deleteError, status: deleteStatus } = await supabase
-            .from(categoriesTable)
-            .delete()
-            .eq('category_id', categoryId!)
-          if (deleteError) throw withStatus(deleteError, deleteStatus)
-          categories.value = categories.value.filter((c) => c.category_id !== categoryId)
-        }
-        return true
-      }
-
-      const { error, status } = await supabase
-        .from(categoriesTable)
-        .delete()
-        .eq('category_id', categoryId!)
-      if (error) throw withStatus(error, status)
-      return true
-    }
 
     /**
      * Eine wartende Mutation ausführen. `false` heißt „liegen lassen, kein
@@ -361,7 +269,7 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         // Warteschlange und ist noch nicht durch. Liegen lassen — das Anlegen
         // biegt die ID gleich um.
         if (m.payload.categoryId?.startsWith('temp_')) return false
-        return await processCategoryMutation(m)
+        return await categorySync.processCategoryMutation(m)
       }
 
       if (m.operation === 'update') {
@@ -645,16 +553,11 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         // Noch nicht synchronisierte Zeilen überleben den Neuabgleich, und
         // eine wartende Umbenennung oder Löschung wird nicht vom Serverstand
         // überschrieben.
-        const pending = categories.value.filter((c) => c.category_id.startsWith('temp_'))
-        categories.value = [
-          ...keepPendingLocal(
-            (data ?? []) as CategoryRow[],
-            categories.value,
-            pendingCategoryIds(queue.queue.value),
-            (c) => c.category_id,
-          ),
-          ...pending,
-        ]
+        categories.value = mergeLoadedCategories(
+          (data ?? []) as CategoryRow[],
+          categories.value,
+          queue.queue.value,
+        )
       } catch (error) {
         console.error(`Error loading ${categoriesTable}:`, error)
       }
@@ -679,12 +582,8 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
     }
 
     /** Einträge der aktuellen Liste mit diesem Kategorienamen — erledigte eingeschlossen. */
-    const itemsInCategory = (category: string) => {
-      const key = normalizeCategoryName(category)
-      return items.value.filter(
-        (i) => i.list_id === currentListId.value && normalizeCategoryName(i.category ?? '') === key,
-      )
-    }
+    const itemsInCategory = (category: string) =>
+      rowsInCategory(items.value, currentListId.value, category)
 
     /**
      * Kategorie anlegen, optional mit Einträgen, die im selben Zug umgehängt
@@ -1293,27 +1192,12 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
             table: categoriesTable,
             filter: `household_id=eq.${householdId}`,
           },
-          (payload) => {
-            if (payload.eventType === 'INSERT') {
-              const row = payload.new as CategoryRow
-              if (!categories.value.some((c) => c.category_id === row.category_id)) {
-                categories.value.push(row)
-              }
-            }
-            if (payload.eventType === 'UPDATE') {
-              const row = payload.new as CategoryRow
-              const idx = categories.value.findIndex((c) => c.category_id === row.category_id)
-              if (idx !== -1) categories.value[idx] = row
-            }
-          },
+          categorySync.applyRealtimeChange,
         )
         .on(
           'postgres_changes',
           { event: 'DELETE', schema: 'public', table: categoriesTable },
-          (payload) => {
-            const row = payload.old as Pick<CategoryRow, 'category_id'>
-            categories.value = categories.value.filter((c) => c.category_id !== row.category_id)
-          },
+          categorySync.applyRealtimeDelete,
         )
         .subscribe()
     }

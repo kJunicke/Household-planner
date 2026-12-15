@@ -12,9 +12,9 @@ import {
   compareCategoryGroups,
   buildCategoryOptions,
 } from '@/lib/categoryOrder'
-import { suggestCategory } from '@/lib/listCategories'
+import { mergeLoadedCategories, rowsInCategory, suggestCategory } from '@/lib/listCategories'
+import { createListCategorySync } from '@/lib/listCategorySync'
 import { createMutationQueue } from '@/lib/mutationQueue'
-import { pendingCategoryIds } from '@/lib/queueRetry'
 import { keepPendingLocal } from '@/lib/rowMerge'
 import { withStatus } from '@/lib/networkError'
 import {
@@ -251,6 +251,14 @@ export const useShoppingStore = defineStore('shopping', () => {
     ),
   )
 
+  // Kategorie-Mutationen und Realtime der Kategorientabelle: gemeinsam mit den Checklisten.
+  const categorySync = createListCategorySync({
+    table: 'shopping_categories',
+    categories,
+    queue,
+    householdId: () => useHouseholdStore().currentHousehold!.household_id,
+  })
+
   const hasPendingMutations = queue.hasPending
   /** Für die Warnung vor dem Abmelden: wie viel noch nicht beim Server ist. */
   const pendingMutationCount = computed(() => queue.queue.value.length)
@@ -343,104 +351,6 @@ export const useShoppingStore = defineStore('shopping', () => {
   // ============================================================================
 
   /**
-   * Nach dem Sync die optimistische Kategorienzeile durch die echte ersetzen und
-   * alle noch wartenden Mutationen auf die neue ID umbiegen.
-   *
-   * Der Name bleibt der lokale: offline anlegen und sofort umbenennen lässt ein
-   * `update` in der Warteschlange, während der Server hier noch mit dem
-   * angelegten Namen antwortet. Mit `real.name` spränge die Zeile zurück — und
-   * bliebe so, wenn der Sync vor dem wartenden Update abreißt.
-   *
-   * Fehlt die temp-Zeile lokal, wurde sie offline schon wieder gelöscht; das
-   * `delete` wartet hinter diesem `create`. Dann die echte Zeile nicht zeigen,
-   * nur die Warteschlange umbiegen, damit das `delete` die echte ID trifft.
-   */
-  const reconcileTempCategory = (tempId: string, real: ShoppingCategory) => {
-    const localRow = categories.value.find((c) => c.category_id === tempId)
-
-    if (localRow) {
-      const realExists = categories.value.some((c) => c.category_id === real.category_id)
-      categories.value = categories.value.filter(
-        (c) => c.category_id !== tempId && (!realExists || c.category_id !== real.category_id),
-      )
-      categories.value.push({ ...real, name: localRow.name })
-    }
-
-    queue.rewrite((m) => {
-      if (m.payload.categoryId === tempId) m.payload.categoryId = real.category_id
-    })
-  }
-
-  /**
-   * Kategorien-Mutationen. Ein Verstoß gegen die Namens-Eindeutigkeit gilt als
-   * Erfolg: Es gibt die Kategorie bereits (zweites Gerät, doppelter Offline-Sync),
-   * also still mit der bestehenden Zeile verschmelzen statt zu meckern.
-   */
-  const processCategoryMutation = async (mutation: PendingMutation): Promise<boolean> => {
-    const householdStore = useHouseholdStore()
-    const { categoryId, tempCategoryId } = mutation.payload
-
-    if (mutation.operation === 'create') {
-      const listId = mutation.payload.listId!
-      const name = mutation.payload.name!
-      const { data, error, status } = await supabase
-        .from('shopping_categories')
-        .insert({
-          household_id: householdStore.currentHousehold!.household_id,
-          list_id: listId,
-          name,
-          sort_order: mutation.payload.sortOrder ?? 0,
-        })
-        .select()
-        .single()
-
-      if (error) {
-        if (error.code !== '23505') throw withStatus(error, status)
-        const { data: existing } = await supabase
-          .from('shopping_categories')
-          .select('*')
-          .eq('list_id', listId)
-          .ilike('name', name)
-          .single()
-        if (existing && tempCategoryId) reconcileTempCategory(tempCategoryId, existing)
-        return true
-      }
-
-      if (tempCategoryId && data) reconcileTempCategory(tempCategoryId, data)
-      return true
-    }
-
-    if (mutation.operation === 'update') {
-      const { error, status } = await supabase
-        .from('shopping_categories')
-        .update(mutation.payload.updates!)
-        .eq('category_id', categoryId!)
-      if (error && error.code !== '23505') throw withStatus(error, status)
-      if (error) {
-        // Der neue Name gehört schon einer anderen Zeile dieser Liste:
-        // verschmelzen. Die Produkte folgen dem Namen über ihre eigenen
-        // wartenden Mutationen; die umbenannte Zeile bliebe sonst auf dem
-        // Server unter dem alten Namen stehen und käme beim Neuabgleich als
-        // leere Kategorie zurück.
-        const { error: deleteError, status: deleteStatus } = await supabase
-          .from('shopping_categories')
-          .delete()
-          .eq('category_id', categoryId!)
-        if (deleteError) throw withStatus(deleteError, deleteStatus)
-        categories.value = categories.value.filter((c) => c.category_id !== categoryId)
-      }
-      return true
-    }
-
-    const { error, status } = await supabase
-      .from('shopping_categories')
-      .delete()
-      .eq('category_id', categoryId!)
-    if (error) throw withStatus(error, status)
-    return true
-  }
-
-  /**
    * Eine wartende Mutation ausführen. `false` heißt „liegen lassen, kein
    * Fehlversuch"; einen Wurf ordnet `runQueuePass` ein (Netzfehler zählen nicht).
    */
@@ -452,7 +362,7 @@ export const useShoppingStore = defineStore('shopping', () => {
       // Warteschlange und ist noch nicht durch. In der Queue lassen, ohne einen
       // Fehlversuch zu zählen — das Anlegen biegt die ID gleich um.
       if (mutation.payload.categoryId?.startsWith('temp_')) return false
-      const ok = await processCategoryMutation(mutation)
+      const ok = await categorySync.processCategoryMutation(mutation)
       console.log('✅ Synced category mutation:', mutation.operation, mutation.payload)
       return ok
     }
@@ -1008,16 +918,11 @@ export const useShoppingStore = defineStore('shopping', () => {
       // Noch nicht synchronisierte Zeilen überleben den Neuabgleich, und eine
       // wartende Umbenennung oder Löschung wird nicht vom Serverstand
       // überschrieben.
-      const pending = categories.value.filter((c) => c.category_id.startsWith('temp_'))
-      categories.value = [
-        ...keepPendingLocal(
-          (data ?? []) as ShoppingCategory[],
-          categories.value,
-          pendingCategoryIds(queue.queue.value),
-          (c) => c.category_id,
-        ),
-        ...pending,
-      ]
+      categories.value = mergeLoadedCategories(
+        (data ?? []) as ShoppingCategory[],
+        categories.value,
+        queue.queue.value,
+      )
     } catch (error) {
       console.error('Error loading shopping categories:', error)
     }
@@ -1082,12 +987,8 @@ export const useShoppingStore = defineStore('shopping', () => {
   }
 
   /** Produkte der aktuellen Liste, die diesen Kategorienamen tragen — gekaufte eingeschlossen. */
-  const itemsInCategory = (category: string) => {
-    const key = normalizeCategoryName(category)
-    return items.value.filter(
-      (i) => i.list_id === currentListId.value && normalizeCategoryName(i.category ?? '') === key,
-    )
-  }
+  const itemsInCategory = (category: string) =>
+    rowsInCategory(items.value, currentListId.value, category)
 
   /**
    * Kategorie umbenennen: die Zeile und alle Produkte der Liste mit dem alten
@@ -1208,28 +1109,13 @@ export const useShoppingStore = defineStore('shopping', () => {
         },
         (payload) => {
           console.log('📡 Realtime shopping categories event:', payload)
-
-          if (payload.eventType === 'INSERT') {
-            const row = payload.new as ShoppingCategory
-            if (!categories.value.some((c) => c.category_id === row.category_id)) {
-              categories.value.push(row)
-            }
-          }
-
-          if (payload.eventType === 'UPDATE') {
-            const row = payload.new as ShoppingCategory
-            const index = categories.value.findIndex((c) => c.category_id === row.category_id)
-            if (index !== -1) categories.value[index] = row
-          }
+          categorySync.applyRealtimeChange(payload)
         },
       )
       .on(
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'shopping_categories' },
-        (payload) => {
-          const row = payload.old as Pick<ShoppingCategory, 'category_id'>
-          categories.value = categories.value.filter((c) => c.category_id !== row.category_id)
-        },
+        categorySync.applyRealtimeDelete,
       )
       .subscribe()
 
