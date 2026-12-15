@@ -41,6 +41,7 @@ import type { SubtaskEdit, Task } from '@/types/Task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { stampStackOf } from '@/lib/stampStack'
+import { stampTitle as stampTitleOf } from '@/lib/stampLabels'
 import { kindOfTaskType, rotationOf, subtaskColumns } from '@/lib/wallLayout'
 import { useTearGesture } from '@/composables/useTearGesture'
 import { useDirectionPress, type PressDirection } from '@/composables/useDirectionPress'
@@ -708,31 +709,10 @@ const noteStyle = computed((): Record<string, string> => {
 })
 
 /**
- * Der **Nachdruck** — was von Hand auf den Grundabdruck gelegt wurde
- * (→ CONTEXT.md „Überstempeln"); `null` heißt: sauber.
- *
- * Am Projekt gibt es diese Wörter nicht (jede Stufe trägt einen Spruch, die
- * Stufe steht in der Farbe) — dort bewusst `null`, statt ein Wort zu behaupten,
- * das nirgends steht. Gebraucht nur für den Tooltip; was oben liegt, sagt
- * `stampLayers`. Die Modulo-Logik liegt im Store (`cycleEmphasisLevel`).
+ * Der Tooltip am Stempel (→ `lib/stampLabels`): am losen Zettel „erst anpinnen",
+ * sonst der Nachdruck — am Projekt gezählt statt benannt.
  */
-const emphasisLabel = computed((): string | null => {
-  if (props.task.task_type === 'project') return null
-  if (props.task.emphasis_level === 1) return 'WICHTIG'
-  if (props.task.emphasis_level === 2) return 'DRINGEND'
-  return null
-})
-
-/**
- * Der Tooltip am Stempel. Am Projekt steht kein Stufenwort da, die Stufe ist
- * eine Farbe — dort wird sie gezählt statt benannt.
- */
-const stampTitle = computed((): string => {
-  if (props.loose) return 'Erledigt — erst anpinnen, dann überstempeln'
-  if (props.task.emphasis_level === 0) return 'Tippen: überstempeln'
-  if (emphasisLabel.value) return `Überstempelt: ${emphasisLabel.value} — tippen zum Weiterdrehen`
-  return `Überstempelt: ${props.task.emphasis_level}× — tippen zum Weiterdrehen`
-})
+const stampTitle = computed(() => stampTitleOf(props.task, { loose: props.loose }))
 
 /**
  * Der **Abdruckstapel** (→ CONTEXT.md „Überstempeln", `stampStackOf`): nur die
