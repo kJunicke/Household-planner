@@ -28,6 +28,7 @@ import ListAddBar from '@/components/ListAddBar.vue'
 import ListNotes from '@/components/ListNotes.vue'
 import LongSheet from '@/components/LongSheet.vue'
 import ListChipBar from '@/components/ListChipBar.vue'
+import ModalShell from '@/components/ModalShell.vue'
 import { SHOPPING_ITEM_NAME_MAX_LENGTH } from '@/lib/limits'
 import { nameSuggestions } from '@/lib/nameSuggestions'
 import { flashedChecklistIds } from '@/lib/assistant/followApp'
@@ -814,78 +815,66 @@ onUnmounted(() => {
   />
 
   <!-- Neue Liste erstellen Modal -->
-  <Teleport to="body">
-    <div v-if="showCreateListModal" class="modal-overlay" @click.self="showCreateListModal = false">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">{{ labels.createListTitle }}</h5>
-          <button
-            class="btn-close"
-            @click="showCreateListModal = false"
-            aria-label="Schließen"
-          ></button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Name</label>
-            <input
-              v-model="newListName"
-              type="text"
-              class="form-control"
-              :placeholder="labels.createListNamePlaceholder"
-              maxlength="100"
-              @keyup.enter="handleCreateList"
-              autofocus
-            />
-          </div>
-          <div class="form-group" v-if="store.lists.length > 0">
-            <label class="form-label">Inhalt</label>
-            <select v-model="copySourceId" class="form-select">
-              <option value="">Leere Liste</option>
-              <option v-for="l in store.lists" :key="l.list_id" :value="l.list_id">
-                Kopieren von: {{ l.name }}
-              </option>
-            </select>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showCreateListModal = false">Abbrechen</button>
-          <button
-            class="btn btn-primary"
-            @click="handleCreateList"
-            :disabled="!newListName.trim() || isCreatingList"
-          >
-            <i class="bi bi-plus-lg me-1"></i> Erstellen
-          </button>
-        </div>
-      </div>
+  <ModalShell
+    :open="showCreateListModal"
+    :title="labels.createListTitle"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="showCreateListModal = false"
+  >
+    <div class="form-group">
+      <label class="form-label">Name</label>
+      <input
+        v-model="newListName"
+        type="text"
+        class="form-control"
+        :placeholder="labels.createListNamePlaceholder"
+        maxlength="100"
+        @keyup.enter="handleCreateList"
+        autofocus
+      />
     </div>
-  </Teleport>
+    <div class="form-group" v-if="store.lists.length > 0">
+      <label class="form-label">Inhalt</label>
+      <select v-model="copySourceId" class="form-select">
+        <option value="">Leere Liste</option>
+        <option v-for="l in store.lists" :key="l.list_id" :value="l.list_id">
+          Kopieren von: {{ l.name }}
+        </option>
+      </select>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="showCreateListModal = false">Abbrechen</button>
+      <button
+        class="btn btn-primary"
+        @click="handleCreateList"
+        :disabled="!newListName.trim() || isCreatingList"
+      >
+        <i class="bi bi-plus-lg me-1"></i> Erstellen
+      </button>
+    </template>
+  </ModalShell>
 
   <!-- Reset-Bestätigung Modal -->
-  <Teleport to="body">
-    <div v-if="showResetConfirm" class="modal-overlay" @click.self="showResetConfirm = false">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Alle zurücksetzen?</h5>
-          <button
-            class="btn-close"
-            @click="showResetConfirm = false"
-            aria-label="Schließen"
-          ></button>
-        </div>
-        <div class="modal-body">
-          <p class="text-muted mb-0">{{ labels.resetConfirmBody }}</p>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showResetConfirm = false">Abbrechen</button>
-          <button class="btn btn-warning" @click="handleReset">
-            <i class="bi bi-arrow-counterclockwise me-1"></i> Zurücksetzen
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  <ModalShell
+    :open="showResetConfirm"
+    title="Alle zurücksetzen?"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    @close="showResetConfirm = false"
+  >
+    <p class="text-muted mb-0">{{ labels.resetConfirmBody }}</p>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="showResetConfirm = false">Abbrechen</button>
+      <button class="btn btn-warning" @click="handleReset">
+        <i class="bi bi-arrow-counterclockwise me-1"></i> Zurücksetzen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
