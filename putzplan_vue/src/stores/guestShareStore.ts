@@ -1,9 +1,8 @@
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { GuestShare, GuestShareKind } from '@/types/GuestShare'
 import { supabase } from '@/lib/supabase'
-import { onSessionEnd } from '@/lib/sessionEnd'
+import { createHouseholdScope } from '@/lib/householdScope'
 import { guestLinkUrl } from '@/lib/guestLink'
 import { useAuthStore } from './authStore'
 import { useHouseholdStore } from './householdStore'
@@ -32,9 +31,7 @@ export const useGuestShareStore = defineStore('guestShare', () => {
   /** Name des Ziels je `target_id`, für die Übersicht. */
   const targetNames = ref<Record<string, string>>({})
   let loadedFor: string | null = null
-  let channel: RealtimeChannel | null = null
-  let visibilityHandler: (() => void) | null = null
-  let activeHouseholdId: string | null = null
+  const scope = createHouseholdScope()
 
   const upsertLocal = (row: GuestShare) => {
     const idx = shares.value.findIndex((s) => s.share_id === row.share_id)
@@ -119,22 +116,10 @@ export const useGuestShareStore = defineStore('guestShare', () => {
     return true
   }
 
-  const unsubscribe = () => {
-    if (channel) {
-      supabase.removeChannel(channel)
-      channel = null
-    }
-    if (visibilityHandler) {
-      document.removeEventListener('visibilitychange', visibilityHandler)
-      visibilityHandler = null
-    }
-  }
-
-  const subscribe = (householdId: string) => {
-    unsubscribe()
+  const channel = (householdId: string) =>
     // Neue und erneuerte Links: neu laden, damit auch der Name des Ziels da ist.
     // DELETE ungefiltert: ohne REPLICA IDENTITY FULL trägt es nur `share_id`.
-    channel = supabase
+    supabase
       .channel(`guest-shares-${householdId}-${Date.now()}`)
       .on(
         'postgres_changes',
@@ -164,39 +149,19 @@ export const useGuestShareStore = defineStore('guestShare', () => {
           if (id) shares.value = shares.value.filter((s) => s.share_id !== id)
         },
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void load()
-      })
 
-    visibilityHandler = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    document.addEventListener('visibilitychange', visibilityHandler)
-  }
-
-  const reset = () => {
-    unsubscribe()
-    activeHouseholdId = null
+  const clear = () => {
     loadedFor = null
     shares.value = []
     targetNames.value = {}
   }
 
   // Gäste verwalten keine Links; ihr Haushaltsrahmen (Gastansicht) abonniert nichts.
-  watch(
+  scope.follow(
     () =>
       useAuthStore().isGuest ? null : (useHouseholdStore().currentHousehold?.household_id ?? null),
-    (householdId) => {
-      if (householdId === activeHouseholdId) return
-      reset()
-      if (!householdId) return
-      activeHouseholdId = householdId
-      subscribe(householdId)
-    },
-    { immediate: true },
+    { channel, load, clear },
   )
-
-  onSessionEnd(reset)
 
   return { shares, targetNames, load, shareFor, linkFor, create, renew, end }
 })

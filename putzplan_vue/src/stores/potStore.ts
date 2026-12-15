@@ -1,10 +1,9 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { Pot, PotExpense, PotParticipant, PotRepayment } from '@/types/Pot'
 import { supabase } from '@/lib/supabase'
 import { newId } from '@/lib/newId'
-import { onSessionEnd } from '@/lib/sessionEnd'
+import { createHouseholdScope } from '@/lib/householdScope'
 import { isInFlight, runOptimistic } from '@/lib/optimistic'
 import { preferInFlightLocal } from '@/lib/rowMerge'
 import {
@@ -58,9 +57,7 @@ export const usePotStore = defineStore('pot', () => {
   const repayments = ref<PotRepayment[]>([])
   const loaded = ref(false)
 
-  let channel: RealtimeChannel | null = null
-  let visibilityHandler: (() => void) | null = null
-  let activeHouseholdId: string | null = null
+  const scope = createHouseholdScope()
 
   const householdStore = useHouseholdStore()
   const authStore = useAuthStore()
@@ -237,7 +234,7 @@ export const usePotStore = defineStore('pot', () => {
   // ---------------------------------------------------------------
 
   const load = async () => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return
     const [p, t, e, r] = await Promise.all([
       supabase.from('pots').select('*').eq('household_id', householdId),
@@ -245,7 +242,7 @@ export const usePotStore = defineStore('pot', () => {
       supabase.from('pot_expenses').select('*').eq('household_id', householdId),
       supabase.from('pot_repayments').select('*').eq('household_id', householdId),
     ])
-    if (householdId !== activeHouseholdId) return
+    if (householdId !== scope.current()) return
     const error = p.error ?? t.error ?? e.error ?? r.error
     if (error) {
       console.error('Error loading pots:', error)
@@ -291,23 +288,11 @@ export const usePotStore = defineStore('pot', () => {
     else list.value[idx] = row
   }
 
-  const unsubscribe = () => {
-    if (channel) {
-      supabase.removeChannel(channel)
-      channel = null
-    }
-    if (visibilityHandler) {
-      document.removeEventListener('visibilitychange', visibilityHandler)
-      visibilityHandler = null
-    }
-  }
-
-  const subscribe = (householdId: string) => {
-    unsubscribe()
+  const channel = (householdId: string) => {
     // Alle vier Tabellen haben REPLICA IDENTITY FULL: auch DELETE-Ereignisse
     // tragen household_id und kommen durch den Filter.
     const filter = `household_id=eq.${householdId}`
-    channel = supabase
+    return supabase
       .channel(`pots-${householdId}-${Date.now()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'pots', filter }, (payload) =>
         applyChange(pots, 'pot_id', payload),
@@ -327,19 +312,9 @@ export const usePotStore = defineStore('pot', () => {
         { event: '*', schema: 'public', table: 'pot_repayments', filter },
         (payload) => applyChange(repayments, 'repayment_id', payload),
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void load()
-      })
-
-    visibilityHandler = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    document.addEventListener('visibilitychange', visibilityHandler)
   }
 
-  const reset = () => {
-    unsubscribe()
-    activeHouseholdId = null
+  const clear = () => {
     pots.value = []
     participants.value = []
     expenses.value = []
@@ -401,8 +376,9 @@ export const usePotStore = defineStore('pot', () => {
       // Zeile wirft, sagt eine Meldung, dass nichts eingetragen wurde.
       let row: T
       try {
-        if (!activeHouseholdId) throw new Error('no_household')
-        row = build(activeHouseholdId)
+        const householdId = scope.current()
+        if (!householdId) throw new Error('no_household')
+        row = build(householdId)
       } catch (error) {
         console.error(`Error preparing ${table} row:`, error)
         toastStore.showToast(`${label} konnte nicht eingetragen werden`, 'error')
@@ -653,7 +629,7 @@ export const usePotStore = defineStore('pot', () => {
     memberIds: readonly string[]
     guestNames: readonly string[]
   }): Promise<string | null> => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return null
     const { data, error } = await supabase.rpc('create_event_pot', {
       p_pot_id: newId(),
@@ -671,7 +647,7 @@ export const usePotStore = defineStore('pot', () => {
       )
       return null
     }
-    if (householdId !== activeHouseholdId) return null
+    if (householdId !== scope.current()) return null
     const pot = data as Pot
     if (!pots.value.some((p) => p.pot_id === pot.pot_id)) pots.value.push(pot)
     // Die Teilnehmer kommen per Realtime; nachladen, falls der Kanal hängt.
@@ -708,7 +684,7 @@ export const usePotStore = defineStore('pot', () => {
 
   /** Teilnehmer per Namen in einen offenen Topf für einen Anlass eintragen. */
   const addParticipant = (potId: string, name: string): boolean => {
-    const householdId = activeHouseholdId
+    const householdId = scope.current()
     if (!householdId) return false
     const toastStore = useToastStore()
     const row: PotParticipant = {
@@ -898,19 +874,11 @@ export const usePotStore = defineStore('pot', () => {
     return applied
   }
 
-  watch(
-    () => householdStore.currentHousehold?.household_id ?? null,
-    (householdId) => {
-      if (householdId === activeHouseholdId) return
-      reset()
-      if (!householdId) return
-      activeHouseholdId = householdId
-      subscribe(householdId)
-    },
-    { immediate: true },
-  )
-
-  onSessionEnd(reset)
+  scope.follow(() => householdStore.currentHousehold?.household_id ?? null, {
+    channel,
+    load,
+    clear,
+  })
 
   return {
     pots,
