@@ -12,6 +12,13 @@ import {
   normalizeCategoryName,
   orphanSortOrder,
 } from '@/lib/categoryOrder'
+import {
+  decrementPatch,
+  importRows,
+  importSources,
+  incrementPatch,
+  quantityPatch,
+} from '@/lib/checklistRules'
 import { createMutationQueue } from '@/lib/mutationQueue'
 import { keepPendingLocal } from '@/lib/rowMerge'
 import { pendingCategoryIds } from '@/lib/queueRetry'
@@ -891,27 +898,8 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
      * Fremde Listen, die Einträge mit diesem Kategorienamen haben. Neueste
      * Liste zuerst.
      */
-    const importSourcesFor = (name: string): ImportSource[] => {
-      const key = normalizeCategoryName(name)
-      if (!key) return []
-
-      const listById = new Map(lists.value.map((l) => [l.list_id, l]))
-      const counts = new Map<string, number>()
-
-      for (const item of items.value) {
-        if (item.list_id === currentListId.value) continue
-        if (normalizeCategoryName(item.category ?? '') !== key) continue
-        if (!listById.has(item.list_id)) continue
-        counts.set(item.list_id, (counts.get(item.list_id) ?? 0) + 1)
-      }
-
-      return [...counts.entries()]
-        .filter(([, count]) => count > 0)
-        .map(([listId, count]) => ({ listId, listName: listById.get(listId)!.name, count }))
-        .sort((a, b) =>
-          listById.get(b.listId)!.created_at.localeCompare(listById.get(a.listId)!.created_at),
-        )
-    }
+    const importSourcesFor = (name: string): ImportSource[] =>
+      importSources(items.value, lists.value, currentListId.value, name)
 
     /** Source items for an import candidate (used by the confirmation modal). */
     const importPreview = (sourceListId: string, category: string): ChecklistItem[] => {
@@ -949,26 +937,14 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
           .find((c) => !!c && normalizeCategoryName(c) === normalizeCategoryName(requestedLabel))
       const finalLabel = existingLabel ?? canonicalCategoryName(requestedLabel)
 
-      const existingNames = new Set(
-        currentListItems.value
-          .filter(
-            (i) =>
-              normalizeCategoryName(i.category ?? '') === normalizeCategoryName(requestedLabel),
-          )
-          .map((i) => normalizeCategoryName(i.name)),
-      )
-
-      const rows = source
-        .filter((i) => !existingNames.has(normalizeCategoryName(i.name)))
-        .map((i) => ({
-          list_id: target,
-          name: i.name,
-          category: finalLabel,
-          quantity: i.quantity,
-          packed_count: 0,
-          packed: false,
-          created_by: authStore.user!.id,
-        }))
+      const rows = importRows({
+        source,
+        targetItems: currentListItems.value,
+        requestedLabel,
+        label: finalLabel,
+        listId: target,
+        createdBy: authStore.user.id,
+      })
 
       if (rows.length === 0) {
         toastStore.showToast('Alle Einträge bereits vorhanden', 'info', 2000)
@@ -1066,22 +1042,12 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
 
     /** Stepper [＋]: +1 progress; hitting full auto-marks done (never demotes). */
     const incrementPacked = async (itemId: string) => {
-      await patchItem(itemId, (item) => {
-        if (item.packed_count >= item.quantity) return null
-        const packed_count = item.packed_count + 1
-        const packed = packed_count >= item.quantity ? true : item.packed
-        return { packed_count, packed }
-      })
+      await patchItem(itemId, incrementPatch)
     }
 
     /** Stepper [–]: -1 progress; dropping below full takes "done" back. */
     const decrementPacked = async (itemId: string) => {
-      await patchItem(itemId, (item) => {
-        if (item.packed_count <= 0) return null
-        const packed_count = item.packed_count - 1
-        // After a decrement the count is always below quantity → no longer done.
-        return { packed_count, packed: false }
-      })
+      await patchItem(itemId, decrementPatch)
     }
 
     /**
@@ -1100,11 +1066,7 @@ export function createChecklistStore(config: ChecklistStoreConfig) {
         if (patch.category !== undefined) {
           next.category = canonicalCategoryName(patch.category)
         }
-        if (patch.quantity !== undefined) {
-          const qty = Math.max(1, Math.floor(patch.quantity) || 1)
-          next.quantity = qty
-          if (item.packed_count > qty) next.packed_count = qty
-        }
+        if (patch.quantity !== undefined) Object.assign(next, quantityPatch(item, patch.quantity))
         return next
       })
 
