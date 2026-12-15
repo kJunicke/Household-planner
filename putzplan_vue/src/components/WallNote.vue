@@ -47,7 +47,11 @@ import { useDirectionPress, type PressDirection } from '@/composables/useDirecti
 import { flyPoints } from '@/lib/pointsFlight'
 import { offerScrap } from '@/composables/useTornScrap'
 import WallDirectionMenu from './WallDirectionMenu.vue'
-import { stickerStage } from '@/lib/pointSticker'
+import {
+  pointsLabel as pointsLabelOf,
+  pointsShapeClass as pointsShapeClassOf,
+  pointsTitle as pointsTitleOf,
+} from '@/lib/pointsBadge'
 import ProjectWorkModal from './ProjectWorkModal.vue'
 import TaskCompletionModal from './TaskCompletionModal.vue'
 import TaskEditModal from './TaskEditModal.vue'
@@ -181,65 +185,17 @@ const displayPoints = computed(() =>
 )
 
 /**
- * Was im Sticker STEHT. **Nur das Projekt-Abzeichen klemmt bei `999+`:** vier
- * Stellen sprengen die 34 px. Die Klemme gilt nur der ANZEIGE — die Stufe rechnet
- * mit `displayPoints` (siehe `badgeStage`), sonst fiele 1500 auf die Stufe von 999.
+ * Text, Form und Tooltip des Stickers (→ `lib/pointsBadge`): Wort statt Zahl,
+ * wenn unbewertet; am Projekt das Abzeichen mit Klemme bei `999+`.
  */
-const pointsLabel = computed(() => {
-  // Das Wort, nicht „?“ mit Tooltip: am Telefon gibt es kein Hover. Das weiche
-  // Trennzeichen bricht es in den 34 px zu „unbe-“ / „wertet“ (→ `.points--unrated`).
-  if (unrated.value) return 'unbe\u00ADwertet'
-  return isProject.value && displayPoints.value > 999 ? '999+' : String(displayPoints.value)
-})
-
-/**
- * Stufe des Projekt-Abzeichens: 1–5 über den Bändern 0–9, 10–24, 25–49,
- * 50–99, ab 100 (gesetzt, nicht gemessen).
- *
- * **Bewusst eigene Klassen (`points--b1…b5`) statt `points--s0…s6`:** die
- * Sticker-Stufen sind die PUNKTZAHL einer Aufgabe (→ `stickerStage`); ein
- * Projekt mit 21 Punkten bekäme die Sonne und läse sich wie eine Aufgabe, die
- * einmal 21 Punkte bringt, statt „Stufe 2".
- */
-const badgeStage = computed(() => {
-  const p = displayPoints.value
-  if (p >= 100) return 5
-  if (p >= 50) return 4
-  if (p >= 25) return 3
-  if (p >= 10) return 2
-  return 1
-})
-
-/**
- * Projekte bekommen das Abzeichen (Grundform, Stufe, Passung), alle anderen den
- * Punkte-Sticker. `points--fitN` setzt die Schriftgröße nach der Stellenzahl,
- * sonst liefe dreistellig über die Innenfläche. Die Fläche bleibt bei allen
- * Stufen 34 × 34 px — anders als der Sticker, der bei `points--s5` wächst.
- */
-const pointsShapeClass = computed(() => {
-  if (unrated.value) return 'points--unrated'
-  if (!isProject.value) {
-    const sticker = `points--s${stickerStage(Math.max(0, displayPoints.value))}`
-    // Dreistellig liefe über die Innenfläche; ein- und zweistellig trägt die Stufe die Größe.
-    return pointsLabel.value.length >= 3 ? [sticker, 'points--fit3'] : sticker
-  }
-  return [
-    'points--badge',
-    `points--b${badgeStage.value}`,
-    `points--fit${Math.min(4, pointsLabel.value.length)}`,
-  ]
-})
-
-/**
- * Nur dort gesetzt, wo die Klemme etwas verschweigt — sonst wiederholte der
- * Titel nur die sichtbare Zahl.
- */
-const pointsTitle = computed(() => {
-  if (unrated.value) return 'unbewertet — beim Erledigen bewerten'
-  return isProject.value && displayPoints.value > 999
-    ? `Bisher verschlungene Punkte: ${displayPoints.value}`
-    : undefined
-})
+const badgeInput = computed(() => ({
+  unrated: unrated.value,
+  isProject: isProject.value,
+  displayPoints: displayPoints.value,
+}))
+const pointsLabel = computed(() => pointsLabelOf(badgeInput.value))
+const pointsShapeClass = computed(() => pointsShapeClassOf(badgeInput.value))
+const pointsTitle = computed(() => pointsTitleOf(badgeInput.value))
 
 /**
  * Startpunkt des Punkteflugs: die Mitte des Griffs in Fensterkoordinaten. Das
