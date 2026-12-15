@@ -15,6 +15,7 @@ import {
   potOffsetPoints,
   suggestEuros,
 } from '@/lib/settlementAmount'
+import ModalShell from '@/components/ModalShell.vue'
 
 const props = defineProps<{
   preselectedFromId?: string
@@ -176,153 +177,149 @@ const getMemberName = (userId: string) => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content settlement-modal" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Neuer Ausgleich</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
-
-        <div class="modal-body">
-          <!-- Von / An -->
-          <div class="user-row">
-            <div class="form-group flex-1">
-              <label class="form-label">Von</label>
-              <select v-model="fromUserId" class="form-select" @change="handleFromChange">
-                <option v-for="m in members" :key="m.user_id" :value="m.user_id">
-                  {{ m.display_name }}
-                </option>
-              </select>
-            </div>
-            <div class="arrow-icon">
-              <i class="bi bi-arrow-right"></i>
-            </div>
-            <div class="form-group flex-1">
-              <label class="form-label">An</label>
-              <select v-model="toUserId" class="form-select">
-                <option value="" disabled>Wählen…</option>
-                <option v-for="m in otherMembers" :key="m.user_id" :value="m.user_id">
-                  {{ m.display_name }}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Punkte -->
-          <div class="form-group">
-            <label class="form-label">Punkte</label>
-            <input
-              v-model.number="pointsSettled"
-              type="number"
-              class="form-control"
-              min="1"
-              :max="MAX_SETTLEMENT_POINTS"
-              step="1"
-              inputmode="numeric"
-            />
-          </div>
-
-          <!-- Methode -->
-          <div class="form-group">
-            <label class="form-label">Art des Ausgleichs</label>
-            <div
-              class="method-grid"
-              :style="{ gridTemplateColumns: `repeat(${methods.length}, 1fr)` }"
-            >
-              <button
-                v-for="m in methods"
-                :key="m.value"
-                :class="['method-btn', method === m.value && 'active']"
-                @click="method = m.value"
-                type="button"
-              >
-                <i :class="['bi', m.icon]"></i>
-                <span>{{ m.label }}</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Verrechnen: woher das Geld kommt -->
-          <p v-if="method === 'pot'" class="pot-hint">
-            <i class="bi bi-house-heart me-1"></i>
-            Mit dem Haushaltstopf verrechnen: {{ getMemberName(fromUserId) }} hat dort bei
-            {{ getMemberName(toUserId) }} {{ formatCents(potCreditCents) }} gut. Der Betrag wird als
-            Rückzahlung im Haushaltstopf eingetragen.
-          </p>
-
-          <!-- Betrag (Geld und Verrechnen) -->
-          <div v-if="carriesEuros" class="form-group">
-            <label class="form-label">
-              {{ method === 'pot' ? 'Betrag im Haushaltstopf' : 'Betrag' }}
-              <span class="text-muted">(Vorschlag: Punkte × {{ rateLabel }} €)</span>
-            </label>
-            <div class="euro-input">
-              <input
-                v-model="eurosText"
-                type="text"
-                inputmode="decimal"
-                class="form-control"
-                :class="{ 'is-invalid': eurosText !== '' && paidEuros === null }"
-                autocomplete="off"
-              />
-              <span class="euro-sign">€</span>
-            </div>
-          </div>
-
-          <!-- Kommentar -->
-          <div class="form-group">
-            <label class="form-label">Kommentar <span class="text-muted">(optional)</span></label>
-            <input
-              v-model="description"
-              type="text"
-              class="form-control"
-              placeholder="z.B. aufgerundet, heute Abend kochen..."
-              maxlength="500"
-            />
-          </div>
-
-          <!-- Datum -->
-          <div class="form-group">
-            <label class="form-label">Datum</label>
-            <input v-model="settledAt" type="datetime-local" class="form-control" />
-          </div>
-
-          <!-- Vorschau -->
-          <div v-if="isValid" class="preview-box">
-            <i class="bi bi-info-circle me-2 text-muted"></i>
-            <span>
-              <strong>{{ getMemberName(fromUserId) }}</strong>
-              gleicht
-              <strong>{{ validPoints }}</strong> Punkte aus für
-              <strong>{{ getMemberName(toUserId) }}</strong>
-              <template v-if="method === 'money'">
-                mit <strong>{{ formatEuroInput(paidEuros ?? 0) }} €</strong>
-              </template>
-              <template v-if="method === 'pot'">
-                und verrechnet <strong>{{ formatEuroInput(paidEuros ?? 0) }} €</strong> im
-                Haushaltstopf
-              </template>
-            </span>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
-            <i class="bi bi-check-lg me-1"></i> Eintragen
-          </button>
-        </div>
+  <ModalShell
+    title="Neuer Ausgleich"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    content-class="settlement-modal"
+    @close="emit('close')"
+  >
+    <!-- Von / An -->
+    <div class="user-row">
+      <div class="form-group flex-1">
+        <label class="form-label">Von</label>
+        <select v-model="fromUserId" class="form-select" @change="handleFromChange">
+          <option v-for="m in members" :key="m.user_id" :value="m.user_id">
+            {{ m.display_name }}
+          </option>
+        </select>
+      </div>
+      <div class="arrow-icon">
+        <i class="bi bi-arrow-right"></i>
+      </div>
+      <div class="form-group flex-1">
+        <label class="form-label">An</label>
+        <select v-model="toUserId" class="form-select">
+          <option value="" disabled>Wählen…</option>
+          <option v-for="m in otherMembers" :key="m.user_id" :value="m.user_id">
+            {{ m.display_name }}
+          </option>
+        </select>
       </div>
     </div>
-  </Teleport>
+
+    <!-- Punkte -->
+    <div class="form-group">
+      <label class="form-label">Punkte</label>
+      <input
+        v-model.number="pointsSettled"
+        type="number"
+        class="form-control"
+        min="1"
+        :max="MAX_SETTLEMENT_POINTS"
+        step="1"
+        inputmode="numeric"
+      />
+    </div>
+
+    <!-- Methode -->
+    <div class="form-group">
+      <label class="form-label">Art des Ausgleichs</label>
+      <div class="method-grid" :style="{ gridTemplateColumns: `repeat(${methods.length}, 1fr)` }">
+        <button
+          v-for="m in methods"
+          :key="m.value"
+          :class="['method-btn', method === m.value && 'active']"
+          @click="method = m.value"
+          type="button"
+        >
+          <i :class="['bi', m.icon]"></i>
+          <span>{{ m.label }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Verrechnen: woher das Geld kommt -->
+    <p v-if="method === 'pot'" class="pot-hint">
+      <i class="bi bi-house-heart me-1"></i>
+      Mit dem Haushaltstopf verrechnen: {{ getMemberName(fromUserId) }} hat dort bei
+      {{ getMemberName(toUserId) }} {{ formatCents(potCreditCents) }} gut. Der Betrag wird als
+      Rückzahlung im Haushaltstopf eingetragen.
+    </p>
+
+    <!-- Betrag (Geld und Verrechnen) -->
+    <div v-if="carriesEuros" class="form-group">
+      <label class="form-label">
+        {{ method === 'pot' ? 'Betrag im Haushaltstopf' : 'Betrag' }}
+        <span class="text-muted">(Vorschlag: Punkte × {{ rateLabel }} €)</span>
+      </label>
+      <div class="euro-input">
+        <input
+          v-model="eurosText"
+          type="text"
+          inputmode="decimal"
+          class="form-control"
+          :class="{ 'is-invalid': eurosText !== '' && paidEuros === null }"
+          autocomplete="off"
+        />
+        <span class="euro-sign">€</span>
+      </div>
+    </div>
+
+    <!-- Kommentar -->
+    <div class="form-group">
+      <label class="form-label">Kommentar <span class="text-muted">(optional)</span></label>
+      <input
+        v-model="description"
+        type="text"
+        class="form-control"
+        placeholder="z.B. aufgerundet, heute Abend kochen..."
+        maxlength="500"
+      />
+    </div>
+
+    <!-- Datum -->
+    <div class="form-group">
+      <label class="form-label">Datum</label>
+      <input v-model="settledAt" type="datetime-local" class="form-control" />
+    </div>
+
+    <!-- Vorschau -->
+    <div v-if="isValid" class="preview-box">
+      <i class="bi bi-info-circle me-2 text-muted"></i>
+      <span>
+        <strong>{{ getMemberName(fromUserId) }}</strong>
+        gleicht
+        <strong>{{ validPoints }}</strong> Punkte aus für
+        <strong>{{ getMemberName(toUserId) }}</strong>
+        <template v-if="method === 'money'">
+          mit <strong>{{ formatEuroInput(paidEuros ?? 0) }} €</strong>
+        </template>
+        <template v-if="method === 'pot'">
+          und verrechnet <strong>{{ formatEuroInput(paidEuros ?? 0) }} €</strong> im Haushaltstopf
+        </template>
+      </span>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
+        <i class="bi bi-check-lg me-1"></i> Eintragen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-.settlement-modal {
+<style>
+/* Ungescoped, weil `.modal-content` in ModalShell liegt; `.modal-content.settlement-modal`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-content.settlement-modal {
   max-width: 480px;
 }
+</style>
 
+<style scoped>
 .user-row {
   display: flex;
   align-items: flex-end;

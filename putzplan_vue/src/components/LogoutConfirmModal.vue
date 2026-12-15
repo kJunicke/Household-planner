@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ModalShell from './ModalShell.vue'
+
 /**
  * Bestätigung vor dem Abmelden, solange Änderungen noch nicht beim Server sind.
  *
@@ -18,41 +20,40 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop logout-confirm" @click="emit('close')">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Abmelden?</h3>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    title="Abmelden?"
+    title-tag="h3"
+    variant="backdrop"
+    backdrop-class="logout-confirm"
+    @close="emit('close')"
+  >
+    <p class="logout-text">
+      <template v-if="pendingCount === 1">
+        1 Änderung ist noch nicht gesendet. Sie wird nachgereicht,
+      </template>
+      <template v-else>
+        {{ pendingCount }} Änderungen sind noch nicht gesendet. Sie werden nachgereicht,
+      </template>
+      sobald du dich auf diesem Gerät wieder mit diesem Konto anmeldest.
+    </p>
 
-        <div class="modal-body">
-          <p class="logout-text">
-            <template v-if="pendingCount === 1">
-              1 Änderung ist noch nicht gesendet. Sie wird nachgereicht,
-            </template>
-            <template v-else>
-              {{ pendingCount }} Änderungen sind noch nicht gesendet. Sie werden nachgereicht,
-            </template>
-            sobald du dich auf diesem Gerät wieder mit diesem Konto anmeldest.
-          </p>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button type="button" class="btn btn-danger" @click="emit('confirm')">Abmelden</button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+    <template #footer>
+      <button type="button" class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button type="button" class="btn btn-danger" @click="emit('confirm')">Abmelden</button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-/* Über der Settings-Sidebar (z-index 1050), aus der das Modal geöffnet wird. */
-.logout-confirm {
+<style>
+/* Über der Settings-Sidebar (z-index 1050), aus der das Modal geöffnet wird.
+   Ungescoped, weil der Hintergrund in ModalShell liegt; `.modal-backdrop.logout-confirm`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-backdrop.logout-confirm {
   z-index: 1060;
 }
+</style>
 
+<style scoped>
 .logout-text {
   margin: 0;
   color: var(--color-text-primary);

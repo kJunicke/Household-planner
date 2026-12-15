@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { COMPLETION_NOTE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@/lib/limits'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   initialTitle?: string
@@ -64,70 +65,56 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title"><i class="bi bi-lightning-charge-fill"></i> Quick-Aufgabe</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
-
-        <div class="modal-body">
-          <p class="quick-hint">
-            <i class="bi bi-info-circle"></i>
-            Wird sofort als erledigt gespeichert und erscheint nur in der Historie.
-          </p>
-          <form @submit.prevent="handleConfirm">
-            <div class="mb-3">
-              <label class="form-label">Titel</label>
-              <input
-                type="text"
-                v-model="formData.title"
-                :maxlength="TASK_TITLE_MAX_LENGTH"
-                placeholder="z.B. Müll rausgebracht"
-                class="form-control"
-                :disabled="isLoading"
-              />
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label">Punkte</label>
-              <PointPicker v-model="formData.effort" kind="standard" :disabled="isLoading" />
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label">Notiz (optional)</label>
-              <textarea
-                v-model="formData.note"
-                :maxlength="COMPLETION_NOTE_MAX_LENGTH"
-                placeholder="z.B. Details zur Aufgabe"
-                class="form-control"
-                rows="2"
-                :disabled="isLoading"
-              ></textarea>
-            </div>
-          </form>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
-            Abbrechen
-          </button>
-          <button
-            class="btn btn-success"
-            :disabled="!canConfirm || isLoading"
-            @click="handleConfirm"
-          >
-            <span v-if="!isLoading"><i class="bi bi-check-lg"></i> Abschließen</span>
-            <span v-else>
-              <span class="spinner-border spinner-border-sm me-2"></span>
-              Speichert...
-            </span>
-          </button>
-        </div>
+  <ModalShell title-tag="h3" variant="backdrop" @close="handleClose">
+    <template #title><i class="bi bi-lightning-charge-fill"></i> Quick-Aufgabe</template>
+    <p class="quick-hint">
+      <i class="bi bi-info-circle"></i>
+      Wird sofort als erledigt gespeichert und erscheint nur in der Historie.
+    </p>
+    <form @submit.prevent="handleConfirm">
+      <div class="mb-3">
+        <label class="form-label">Titel</label>
+        <input
+          type="text"
+          v-model="formData.title"
+          :maxlength="TASK_TITLE_MAX_LENGTH"
+          placeholder="z.B. Müll rausgebracht"
+          class="form-control"
+          :disabled="isLoading"
+        />
       </div>
-    </div>
-  </Teleport>
+
+      <div class="mb-3">
+        <label class="form-label">Punkte</label>
+        <PointPicker v-model="formData.effort" kind="standard" :disabled="isLoading" />
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label">Notiz (optional)</label>
+        <textarea
+          v-model="formData.note"
+          :maxlength="COMPLETION_NOTE_MAX_LENGTH"
+          placeholder="z.B. Details zur Aufgabe"
+          class="form-control"
+          rows="2"
+          :disabled="isLoading"
+        ></textarea>
+      </div>
+    </form>
+
+    <template #footer>
+      <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
+        Abbrechen
+      </button>
+      <button class="btn btn-success" :disabled="!canConfirm || isLoading" @click="handleConfirm">
+        <span v-if="!isLoading"><i class="bi bi-check-lg"></i> Abschließen</span>
+        <span v-else>
+          <span class="spinner-border spinner-border-sm me-2"></span>
+          Speichert...
+        </span>
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

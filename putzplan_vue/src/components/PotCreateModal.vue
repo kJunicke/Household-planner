@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useHouseholdStore } from '@/stores/householdStore'
 import { participantNameProblem, participantNameProblemText } from '@/lib/potRules'
 import { POT_NAME_MAX_LENGTH, POT_PARTICIPANT_NAME_MAX_LENGTH } from '@/lib/limits'
+import ModalShell from '@/components/ModalShell.vue'
 
 const emit = defineEmits<{
   submit: [payload: { name: string; memberIds: string[]; guestNames: string[] }]
@@ -67,99 +68,88 @@ const handleSubmit = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content pot-create-modal" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">Neuer Topf</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    title="Neuer Topf"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    content-class="pot-create-modal"
+    @close="emit('close')"
+  >
+    <div class="form-group">
+      <label class="form-label">Anlass</label>
+      <input
+        v-model="name"
+        type="text"
+        class="form-control"
+        placeholder="z.B. Urlaub Sylt, Geburtstag..."
+        :maxlength="POT_NAME_MAX_LENGTH"
+      />
+    </div>
 
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Anlass</label>
-            <input
-              v-model="name"
-              type="text"
-              class="form-control"
-              placeholder="z.B. Urlaub Sylt, Geburtstag..."
-              :maxlength="POT_NAME_MAX_LENGTH"
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Teilnehmer</label>
-            <div class="participant-box">
-              <label
-                v-for="m in householdStore.householdMembers"
-                :key="m.user_id"
-                class="member-row"
-              >
-                <input
-                  v-model="memberIds"
-                  type="checkbox"
-                  class="form-check-input"
-                  :value="m.user_id"
-                />
-                <span>{{ m.display_name }}</span>
-              </label>
-              <div v-for="(g, i) in guestNames" :key="g" class="member-row">
-                <i class="bi bi-person"></i>
-                <span class="flex-grow-1">{{ g }}</span>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-link text-muted p-0"
-                  :aria-label="`${g} entfernen`"
-                  @click="removeGuest(i)"
-                >
-                  <i class="bi bi-x-lg"></i>
-                </button>
-              </div>
-            </div>
-            <div class="add-guest">
-              <input
-                v-model="newGuest"
-                type="text"
-                class="form-control"
-                :class="{ 'is-invalid': guestProblem }"
-                placeholder="Weitere Person per Namen"
-                :maxlength="POT_PARTICIPANT_NAME_MAX_LENGTH"
-                @keyup.enter="addGuest"
-              />
-              <button
-                type="button"
-                class="btn btn-outline-primary"
-                :disabled="newGuest.trim() === '' || !!guestProblem"
-                @click="addGuest"
-              >
-                <i class="bi bi-plus-lg"></i>
-              </button>
-            </div>
-            <div v-if="guestProblem" class="invalid-hint">
-              {{ participantNameProblemText(guestProblem, DUPLICATE_NAME_TEXT) }}
-            </div>
-            <div v-else-if="hasDuplicate" class="invalid-hint">
-              Ein Name steht doppelt in der Liste
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid || saving">
-            <i class="bi bi-check-lg me-1"></i> Anlegen
+    <div class="form-group">
+      <label class="form-label">Teilnehmer</label>
+      <div class="participant-box">
+        <label v-for="m in householdStore.householdMembers" :key="m.user_id" class="member-row">
+          <input v-model="memberIds" type="checkbox" class="form-check-input" :value="m.user_id" />
+          <span>{{ m.display_name }}</span>
+        </label>
+        <div v-for="(g, i) in guestNames" :key="g" class="member-row">
+          <i class="bi bi-person"></i>
+          <span class="flex-grow-1">{{ g }}</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-link text-muted p-0"
+            :aria-label="`${g} entfernen`"
+            @click="removeGuest(i)"
+          >
+            <i class="bi bi-x-lg"></i>
           </button>
         </div>
       </div>
+      <div class="add-guest">
+        <input
+          v-model="newGuest"
+          type="text"
+          class="form-control"
+          :class="{ 'is-invalid': guestProblem }"
+          placeholder="Weitere Person per Namen"
+          :maxlength="POT_PARTICIPANT_NAME_MAX_LENGTH"
+          @keyup.enter="addGuest"
+        />
+        <button
+          type="button"
+          class="btn btn-outline-primary"
+          :disabled="newGuest.trim() === '' || !!guestProblem"
+          @click="addGuest"
+        >
+          <i class="bi bi-plus-lg"></i>
+        </button>
+      </div>
+      <div v-if="guestProblem" class="invalid-hint">
+        {{ participantNameProblemText(guestProblem, DUPLICATE_NAME_TEXT) }}
+      </div>
+      <div v-else-if="hasDuplicate" class="invalid-hint">Ein Name steht doppelt in der Liste</div>
     </div>
-  </Teleport>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid || saving">
+        <i class="bi bi-check-lg me-1"></i> Anlegen
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-.pot-create-modal {
+<style>
+/* Ungescoped, weil `.modal-content` in ModalShell liegt; `.modal-content.pot-create-modal`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-content.pot-create-modal {
   max-width: 480px;
 }
+</style>
 
+<style scoped>
 .participant-box {
   padding: var(--spacing-sm) var(--spacing-md);
   background: var(--color-background);

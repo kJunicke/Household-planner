@@ -4,6 +4,7 @@ import { COMPLETION_NOTE_MAX_LENGTH } from '@/lib/limits'
 import { initialCompletionPoints, isDeviation } from '@/lib/taskPoints'
 import { usePointBenchmarkStore } from '@/stores/pointBenchmarkStore'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   taskTitle: string
@@ -55,63 +56,48 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Punkte anpassen</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
+  <ModalShell title="Punkte anpassen" title-tag="h3" variant="backdrop" @close="handleClose">
+    <p class="task-name">{{ taskTitle }}</p>
 
-        <div class="modal-body">
-          <p class="task-name">{{ taskTitle }}</p>
-
-          <div class="effort-selection">
-            <label class="selection-label">Punkte dieses Mal:</label>
-            <PointPicker
-              v-model="selectedEffort"
-              kind="completion"
-              v-model:reason="note"
-              :default-points="defaultEffort"
-              :disabled="isLoading"
-              :show-reason="needsReason"
-              :reason-label="`Warum diesmal nicht ${defaultEffort}? *`"
-              reason-placeholder="z.B. War sehr dreckig, Pfannen eingebrannt"
-            />
-            <p v-if="needsReason" class="reason-hint">
-              Die Standardpunkte der Aufgabe bleiben {{ defaultEffort }}.
-            </p>
-          </div>
-
-          <div v-if="!needsReason" class="note-input">
-            <label for="note" class="form-label"> Notiz (optional) </label>
-            <textarea
-              id="note"
-              v-model="note"
-              :maxlength="COMPLETION_NOTE_MAX_LENGTH"
-              class="form-control"
-              rows="3"
-              placeholder="z.B. War sehr dreckig, Pfannen eingebrannt und Kühlschrank noch ausgewischt"
-            ></textarea>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
-            Abbrechen
-          </button>
-          <button
-            class="btn btn-primary"
-            :disabled="!canConfirm || isLoading"
-            @click="handleConfirm"
-          >
-            <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
-            {{ isLoading ? 'Speichert...' : 'Bestätigen' }}
-          </button>
-        </div>
-      </div>
+    <div class="effort-selection">
+      <label class="selection-label">Punkte dieses Mal:</label>
+      <PointPicker
+        v-model="selectedEffort"
+        kind="completion"
+        v-model:reason="note"
+        :default-points="defaultEffort"
+        :disabled="isLoading"
+        :show-reason="needsReason"
+        :reason-label="`Warum diesmal nicht ${defaultEffort}? *`"
+        reason-placeholder="z.B. War sehr dreckig, Pfannen eingebrannt"
+      />
+      <p v-if="needsReason" class="reason-hint">
+        Die Standardpunkte der Aufgabe bleiben {{ defaultEffort }}.
+      </p>
     </div>
-  </Teleport>
+
+    <div v-if="!needsReason" class="note-input">
+      <label for="note" class="form-label"> Notiz (optional) </label>
+      <textarea
+        id="note"
+        v-model="note"
+        :maxlength="COMPLETION_NOTE_MAX_LENGTH"
+        class="form-control"
+        rows="3"
+        placeholder="z.B. War sehr dreckig, Pfannen eingebrannt und Kühlschrank noch ausgewischt"
+      ></textarea>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
+        Abbrechen
+      </button>
+      <button class="btn btn-primary" :disabled="!canConfirm || isLoading" @click="handleConfirm">
+        <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
+        {{ isLoading ? 'Speichert...' : 'Bestätigen' }}
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

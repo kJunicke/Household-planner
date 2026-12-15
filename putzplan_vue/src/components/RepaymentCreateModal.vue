@@ -6,6 +6,7 @@ import { formatEuroInput } from '@/lib/settlementAmount'
 import { defaultParticipant, parsePotAmount } from '@/lib/potRules'
 import { toIsoDate } from '@/lib/taskSchedule'
 import type { PotRepayment } from '@/types/Pot'
+import ModalShell from '@/components/ModalShell.vue'
 
 /**
  * Rückzahlung eintragen (CONTEXT.md § Rückzahlung): frei, oder vorausgefüllt
@@ -81,86 +82,86 @@ const handleSubmit = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content repayment-modal" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">{{ isEdit ? 'Rückzahlung bearbeiten' : 'Rückzahlung' }}</h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
+  <ModalShell
+    :title="isEdit ? 'Rückzahlung bearbeiten' : 'Rückzahlung'"
+    title-tag="h5"
+    variant="overlay"
+    close-on-self
+    content-class="repayment-modal"
+    @close="emit('close')"
+  >
+    <div class="form-group">
+      <label class="form-label">Von</label>
+      <select v-model="fromId" class="form-select">
+        <option v-for="p in participants" :key="p.participant_id" :value="p.participant_id">
+          {{ potStore.participantName(p.participant_id) }}
+        </option>
+      </select>
+    </div>
 
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Von</label>
-            <select v-model="fromId" class="form-select">
-              <option v-for="p in participants" :key="p.participant_id" :value="p.participant_id">
-                {{ potStore.participantName(p.participant_id) }}
-              </option>
-            </select>
-          </div>
+    <div class="form-group">
+      <label class="form-label">An</label>
+      <select v-model="toId" class="form-select">
+        <option
+          v-for="p in participants"
+          :key="p.participant_id"
+          :value="p.participant_id"
+          :disabled="p.participant_id === fromId"
+        >
+          {{ potStore.participantName(p.participant_id) }}
+        </option>
+      </select>
+    </div>
 
-          <div class="form-group">
-            <label class="form-label">An</label>
-            <select v-model="toId" class="form-select">
-              <option
-                v-for="p in participants"
-                :key="p.participant_id"
-                :value="p.participant_id"
-                :disabled="p.participant_id === fromId"
-              >
-                {{ potStore.participantName(p.participant_id) }}
-              </option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Betrag</label>
-            <div class="euro-input">
-              <input
-                v-model="amountText"
-                type="text"
-                inputmode="decimal"
-                class="form-control"
-                :class="{ 'is-invalid': amountText !== '' && amountCents === null }"
-                placeholder="0,00"
-                autocomplete="off"
-              />
-              <span class="euro-sign">€</span>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Datum</label>
-            <input v-model="paidOn" type="date" class="form-control" />
-          </div>
-
-          <div v-if="isValid && amountCents !== null" class="preview-box">
-            <i class="bi bi-arrow-left-right me-1"></i>
-            {{ potStore.participantName(fromId) }} überweist {{ potStore.participantName(toId) }}
-            {{ formatCents(amountCents) }}
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <!-- Ohne Rückfrage: das Löschen lässt sich über den Hinweis zurücknehmen. -->
-          <button v-if="isEdit" class="btn btn-outline-danger me-auto" @click="emit('delete')">
-            <i class="bi bi-trash me-1"></i> Löschen
-          </button>
-          <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
-            <i class="bi bi-check-lg me-1"></i> {{ isEdit ? 'Speichern' : 'Eintragen' }}
-          </button>
-        </div>
+    <div class="form-group">
+      <label class="form-label">Betrag</label>
+      <div class="euro-input">
+        <input
+          v-model="amountText"
+          type="text"
+          inputmode="decimal"
+          class="form-control"
+          :class="{ 'is-invalid': amountText !== '' && amountCents === null }"
+          placeholder="0,00"
+          autocomplete="off"
+        />
+        <span class="euro-sign">€</span>
       </div>
     </div>
-  </Teleport>
+
+    <div class="form-group">
+      <label class="form-label">Datum</label>
+      <input v-model="paidOn" type="date" class="form-control" />
+    </div>
+
+    <div v-if="isValid && amountCents !== null" class="preview-box">
+      <i class="bi bi-arrow-left-right me-1"></i>
+      {{ potStore.participantName(fromId) }} überweist {{ potStore.participantName(toId) }}
+      {{ formatCents(amountCents) }}
+    </div>
+
+    <template #footer>
+      <!-- Ohne Rückfrage: das Löschen lässt sich über den Hinweis zurücknehmen. -->
+      <button v-if="isEdit" class="btn btn-outline-danger me-auto" @click="emit('delete')">
+        <i class="bi bi-trash me-1"></i> Löschen
+      </button>
+      <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleSubmit" :disabled="!isValid">
+        <i class="bi bi-check-lg me-1"></i> {{ isEdit ? 'Speichern' : 'Eintragen' }}
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
-<style scoped>
-.repayment-modal {
+<style>
+/* Ungescoped, weil `.modal-content` in ModalShell liegt; `.modal-content.repayment-modal`
+   hat dieselbe Spezifität wie vorher die gescopte Regel. */
+.modal-content.repayment-modal {
   max-width: 480px;
 }
+</style>
 
+<style scoped>
 .euro-input {
   display: flex;
   align-items: center;

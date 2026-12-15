@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { categoryColor } from '@/lib/categoryColor'
+import ModalShell from '@/components/ModalShell.vue'
 
 /**
  * Wortwahl der Löschvarianten. Der Standard ist der Einkauf, weil er diese
@@ -91,89 +92,79 @@ const onDeleteClick = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h5 class="modal-title">
-            <span class="cat-dot" :style="{ background: categoryColor(category) }"></span>
-            Kategorie bearbeiten
-          </h5>
-          <button class="btn-close" @click="emit('close')" aria-label="Schließen"></button>
-        </div>
-
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">Name</label>
-            <input
-              v-model="editName"
-              type="text"
-              class="form-control"
-              maxlength="100"
-              @keyup.enter="handleRename"
-              autofocus
-            />
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button
-            v-if="!showDeleteConfirm"
-            class="btn btn-outline-danger me-auto"
-            @click="onDeleteClick"
-          >
-            <i class="bi bi-trash me-1"></i> Löschen
-          </button>
-
-          <!-- Beide Wege ausdrücklich benannt, mit konkreter Zahl. -->
-          <div v-else class="delete-options me-auto">
-            <button class="btn btn-sm btn-outline-danger" @click="emit('delete', category, false)">
-              Nur Kategorie löschen
-              <small class="d-block text-muted">
-                <template v-if="affectedCount > 0">
-                  {{ affectedCount }} {{ noun(affectedCount) }}
-                  {{ affectedCount === 1 ? 'wandert' : 'wandern' }}
-                  nach „Unkategorisiert"
-                </template>
-                <template v-else>
-                  {{ purchasedCount }} {{ doneWord(purchasedCount) }}
-                  {{ noun(purchasedCount) }}
-                  {{ purchasedCount === 1 ? 'verliert' : 'verlieren' }}
-                  die Zuordnung
-                </template>
-              </small>
-            </button>
-            <button
-              v-if="affectedCount > 0"
-              class="btn btn-sm btn-danger"
-              @click="emit('delete', category, true)"
-            >
-              Kategorie + {{ affectedCount }} {{ noun(affectedCount) }} löschen
-              <small v-if="!w.deleteDoneToo && purchasedCount > 0" class="d-block">
-                {{ purchasedCount }} {{ doneWord(purchasedCount) }} {{ noun(purchasedCount) }}
-                {{ purchasedCount === 1 ? 'bleibt' : 'bleiben' }}, ohne Kategorie
-              </small>
-            </button>
-            <button class="btn btn-sm btn-secondary" @click="showDeleteConfirm = false">
-              Abbrechen
-            </button>
-          </div>
-
-          <!-- Während der Löschfrage keine zweite Entscheidung danebenstellen. -->
-          <template v-if="!showDeleteConfirm">
-            <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
-            <button
-              class="btn btn-primary"
-              @click="handleRename"
-              :disabled="!editName.trim() || editName.trim() === category"
-            >
-              <i class="bi bi-check-lg me-1"></i> Speichern
-            </button>
-          </template>
-        </div>
-      </div>
+  <ModalShell title-tag="h5" variant="overlay" close-on-self @close="emit('close')">
+    <template #title>
+      <span class="cat-dot" :style="{ background: categoryColor(category) }"></span>
+      Kategorie bearbeiten
+    </template>
+    <div class="form-group">
+      <label class="form-label">Name</label>
+      <input
+        v-model="editName"
+        type="text"
+        class="form-control"
+        maxlength="100"
+        @keyup.enter="handleRename"
+        autofocus
+      />
     </div>
-  </Teleport>
+
+    <template #footer>
+      <button
+        v-if="!showDeleteConfirm"
+        class="btn btn-outline-danger me-auto"
+        @click="onDeleteClick"
+      >
+        <i class="bi bi-trash me-1"></i> Löschen
+      </button>
+
+      <!-- Beide Wege ausdrücklich benannt, mit konkreter Zahl. -->
+      <div v-else class="delete-options me-auto">
+        <button class="btn btn-sm btn-outline-danger" @click="emit('delete', category, false)">
+          Nur Kategorie löschen
+          <small class="d-block text-muted">
+            <template v-if="affectedCount > 0">
+              {{ affectedCount }} {{ noun(affectedCount) }}
+              {{ affectedCount === 1 ? 'wandert' : 'wandern' }}
+              nach „Unkategorisiert"
+            </template>
+            <template v-else>
+              {{ purchasedCount }} {{ doneWord(purchasedCount) }}
+              {{ noun(purchasedCount) }}
+              {{ purchasedCount === 1 ? 'verliert' : 'verlieren' }}
+              die Zuordnung
+            </template>
+          </small>
+        </button>
+        <button
+          v-if="affectedCount > 0"
+          class="btn btn-sm btn-danger"
+          @click="emit('delete', category, true)"
+        >
+          Kategorie + {{ affectedCount }} {{ noun(affectedCount) }} löschen
+          <small v-if="!w.deleteDoneToo && purchasedCount > 0" class="d-block">
+            {{ purchasedCount }} {{ doneWord(purchasedCount) }} {{ noun(purchasedCount) }}
+            {{ purchasedCount === 1 ? 'bleibt' : 'bleiben' }}, ohne Kategorie
+          </small>
+        </button>
+        <button class="btn btn-sm btn-secondary" @click="showDeleteConfirm = false">
+          Abbrechen
+        </button>
+      </div>
+
+      <!-- Während der Löschfrage keine zweite Entscheidung danebenstellen. -->
+      <template v-if="!showDeleteConfirm">
+        <button class="btn btn-secondary" @click="emit('close')">Abbrechen</button>
+        <button
+          class="btn btn-primary"
+          @click="handleRename"
+          :disabled="!editName.trim() || editName.trim() === category"
+        >
+          <i class="bi bi-check-lg me-1"></i> Speichern
+        </button>
+      </template>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

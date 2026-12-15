@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { HouseholdMember } from '@/types/households'
+import ModalShell from '@/components/ModalShell.vue'
 
 interface Props {
   currentAssignedTo: string | null // user_id of currently assigned member
@@ -29,83 +30,72 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Task zuweisen</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
+  <ModalShell title="Task zuweisen" title-tag="h3" variant="backdrop" @close="handleClose">
+    <div class="assignment-selection">
+      <label class="selection-label">Wer soll diese Task erledigen?</label>
 
-        <div class="modal-body">
-          <div class="assignment-selection">
-            <label class="selection-label">Wer soll diese Task erledigen?</label>
+      <!-- Unassigned Option -->
+      <div class="member-option">
+        <input
+          type="radio"
+          id="unassigned"
+          :value="null"
+          v-model="selectedUserId"
+          class="member-radio"
+        />
+        <label for="unassigned" class="member-label">
+          <div class="member-avatar empty">?</div>
+          <span class="member-name">Niemand (keine Zuweisung)</span>
+        </label>
+      </div>
 
-            <!-- Unassigned Option -->
-            <div class="member-option">
-              <input
-                type="radio"
-                id="unassigned"
-                :value="null"
-                v-model="selectedUserId"
-                class="member-radio"
-              />
-              <label for="unassigned" class="member-label">
-                <div class="member-avatar empty">?</div>
-                <span class="member-name">Niemand (keine Zuweisung)</span>
-              </label>
-            </div>
-
-            <!-- Household Members -->
-            <div v-for="member in householdMembers" :key="member.user_id" class="member-option">
-              <input
-                type="radio"
-                :id="`member-${member.user_id}`"
-                :value="member.user_id"
-                v-model="selectedUserId"
-                class="member-radio"
-              />
-              <label :for="`member-${member.user_id}`" class="member-label">
-                <div class="member-avatar" :style="{ backgroundColor: member.user_color }">
-                  {{
-                    member.display_name
-                      .split(' ')
-                      .map((n: string) => n[0])
-                      .join('')
-                      .substring(0, 2)
-                      .toUpperCase()
-                  }}
-                </div>
-                <span class="member-name">{{ member.display_name }}</span>
-              </label>
-            </div>
+      <!-- Household Members -->
+      <div v-for="member in householdMembers" :key="member.user_id" class="member-option">
+        <input
+          type="radio"
+          :id="`member-${member.user_id}`"
+          :value="member.user_id"
+          v-model="selectedUserId"
+          class="member-radio"
+        />
+        <label :for="`member-${member.user_id}`" class="member-label">
+          <div class="member-avatar" :style="{ backgroundColor: member.user_color }">
+            {{
+              member.display_name
+                .split(' ')
+                .map((n: string) => n[0])
+                .join('')
+                .substring(0, 2)
+                .toUpperCase()
+            }}
           </div>
-
-          <!-- Permanent Assignment Checkbox -->
-          <div class="permanent-option">
-            <input
-              type="checkbox"
-              id="permanent"
-              v-model="isPermanent"
-              class="form-check-input"
-              :disabled="selectedUserId === null"
-            />
-            <label for="permanent" class="form-check-label">
-              Zuweisung dauerhaft beibehalten
-              <small class="text-muted d-block">
-                Wenn aktiviert, bleibt die Zuweisung auch nach dem Putzen bestehen
-              </small>
-            </label>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="handleClose">Abbrechen</button>
-          <button class="btn btn-primary" @click="handleConfirm">Speichern</button>
-        </div>
+          <span class="member-name">{{ member.display_name }}</span>
+        </label>
       </div>
     </div>
-  </Teleport>
+
+    <!-- Permanent Assignment Checkbox -->
+    <div class="permanent-option">
+      <input
+        type="checkbox"
+        id="permanent"
+        v-model="isPermanent"
+        class="form-check-input"
+        :disabled="selectedUserId === null"
+      />
+      <label for="permanent" class="form-check-label">
+        Zuweisung dauerhaft beibehalten
+        <small class="text-muted d-block">
+          Wenn aktiviert, bleibt die Zuweisung auch nach dem Putzen bestehen
+        </small>
+      </label>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="handleClose">Abbrechen</button>
+      <button class="btn btn-primary" @click="handleConfirm">Speichern</button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
