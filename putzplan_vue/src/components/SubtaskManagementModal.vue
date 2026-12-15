@@ -4,6 +4,7 @@ import { ref, computed, onMounted } from 'vue'
 import { TASK_TITLE_MAX_LENGTH } from '@/lib/limits'
 import { moveSubtask, type SubtaskOrderChange } from '@/lib/subtaskOrder'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   parentTask: Task
@@ -175,186 +176,164 @@ const handleDeleteSubtask = (subtaskId: string) => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">{{ parentTask.title }} – Unteraufgaben</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
+  <ModalShell title-tag="h3" variant="backdrop" @close="handleClose">
+    <template #title>{{ parentTask.title }} – Unteraufgaben</template>
+    <!-- INFO BANNER (für Projekte + Daily Tasks) -->
+    <div v-if="isProject" class="info-banner">
+      <span
+        >💡 Projekt-Unteraufgaben: Nur <strong>Checkliste</strong> und
+        <strong>Bonus</strong> verfügbar</span
+      >
+    </div>
+    <div v-else-if="isDailyTask" class="info-banner daily-banner">
+      <span
+        >💡 Unteraufgaben für <strong>Alltagsaufgaben</strong> geben sofort
+        <strong>Bonus-Punkte</strong> beim Abhaken</span
+      >
+    </div>
+
+    <!-- DEDUCT OVERFLOW WARNING -->
+    <div v-if="isDeductOverflow" class="warning-banner">
+      <span
+        >⚠️ <strong>Deduct-Überlauf!</strong> Abzieh-Unteraufgaben ({{ currentDeductSum }})
+        übersteigen Hauptaufwand ({{ parentTask.effort }}). Parent-Task gibt 0 Punkte!</span
+      >
+    </div>
+    <div v-else-if="wouldCauseDeductOverflow" class="warning-banner">
+      <span
+        >⚠️ Diese Unteraufgabe würde das Deduct-Budget überschreiten. Verbleibend:
+        <strong>{{ remainingDeductBudget }}</strong> Punkte</span
+      >
+    </div>
+
+    <!-- SECTION 1: Add New Subtask -->
+    <div class="section">
+      <h4 class="section-title">Neue Unteraufgabe</h4>
+      <div class="add-subtask-form">
+        <input
+          type="text"
+          class="form-control"
+          v-model="newSubtaskTitle"
+          :maxlength="TASK_TITLE_MAX_LENGTH"
+          placeholder="Name der Unteraufgabe"
+          @keyup.enter="handleAddSubtask"
+        />
+        <!-- Points Mode Selector (nur wenn mehr als 1 Option) -->
+        <div v-if="availableModes.length > 1" class="form-column">
+          <label class="form-label-block">Punktemodus:</label>
+          <div class="points-mode-selector">
+            <label
+              v-for="mode in availableModes"
+              :key="mode"
+              class="mode-option-compact"
+              :class="{ active: newSubtaskPointsMode === mode }"
+            >
+              <input
+                type="radio"
+                :value="mode"
+                v-model="newSubtaskPointsMode"
+                name="newSubtaskPointsMode"
+              />
+              <span class="mode-icon">{{ modeDescriptions[mode].title.substring(0, 1) }}</span>
+              <span class="mode-text">{{ modeDescriptions[mode].title.substring(2) }}</span>
+            </label>
+          </div>
         </div>
 
-        <div class="modal-body">
-          <!-- INFO BANNER (für Projekte + Daily Tasks) -->
-          <div v-if="isProject" class="info-banner">
-            <span
-              >💡 Projekt-Unteraufgaben: Nur <strong>Checkliste</strong> und
-              <strong>Bonus</strong> verfügbar</span
-            >
-          </div>
-          <div v-else-if="isDailyTask" class="info-banner daily-banner">
-            <span
-              >💡 Unteraufgaben für <strong>Alltagsaufgaben</strong> geben sofort
-              <strong>Bonus-Punkte</strong> beim Abhaken</span
-            >
-          </div>
+        <!-- Effort Selector (immer anzeigen bei Daily, da nur Bonus) -->
+        <div class="form-column">
+          <label class="form-label-block">Punkte:</label>
+          <PointPicker v-model="newSubtaskEffort" kind="standard" />
+        </div>
 
-          <!-- DEDUCT OVERFLOW WARNING -->
-          <div v-if="isDeductOverflow" class="warning-banner">
-            <span
-              >⚠️ <strong>Deduct-Überlauf!</strong> Abzieh-Unteraufgaben ({{ currentDeductSum }})
-              übersteigen Hauptaufwand ({{ parentTask.effort }}). Parent-Task gibt 0 Punkte!</span
-            >
-          </div>
-          <div v-else-if="wouldCauseDeductOverflow" class="warning-banner">
-            <span
-              >⚠️ Diese Unteraufgabe würde das Deduct-Budget überschreiten. Verbleibend:
-              <strong>{{ remainingDeductBudget }}</strong> Punkte</span
-            >
-          </div>
+        <button class="btn btn-sm btn-primary" :disabled="!canAddSubtask" @click="handleAddSubtask">
+          + Hinzufügen
+        </button>
+      </div>
+    </div>
 
-          <!-- SECTION 1: Add New Subtask -->
-          <div class="section">
-            <h4 class="section-title">Neue Unteraufgabe</h4>
-            <div class="add-subtask-form">
-              <input
-                type="text"
-                class="form-control"
-                v-model="newSubtaskTitle"
-                :maxlength="TASK_TITLE_MAX_LENGTH"
-                placeholder="Name der Unteraufgabe"
-                @keyup.enter="handleAddSubtask"
-              />
-              <!-- Points Mode Selector (nur wenn mehr als 1 Option) -->
-              <div v-if="availableModes.length > 1" class="form-column">
-                <label class="form-label-block">Punktemodus:</label>
-                <div class="points-mode-selector">
-                  <label
-                    v-for="mode in availableModes"
-                    :key="mode"
-                    class="mode-option-compact"
-                    :class="{ active: newSubtaskPointsMode === mode }"
-                  >
-                    <input
-                      type="radio"
-                      :value="mode"
-                      v-model="newSubtaskPointsMode"
-                      name="newSubtaskPointsMode"
-                    />
-                    <span class="mode-icon">{{
-                      modeDescriptions[mode].title.substring(0, 1)
-                    }}</span>
-                    <span class="mode-text">{{ modeDescriptions[mode].title.substring(2) }}</span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- Effort Selector (immer anzeigen bei Daily, da nur Bonus) -->
-              <div class="form-column">
-                <label class="form-label-block">Punkte:</label>
-                <PointPicker v-model="newSubtaskEffort" kind="standard" />
-              </div>
-
+    <!-- SECTION 2: Existing Subtasks -->
+    <div v-if="existingSubtasks.length > 0" class="section">
+      <h4 class="section-title">Bestehende Unteraufgaben ({{ existingSubtasks.length }})</h4>
+      <div class="subtasks-list">
+        <div
+          v-for="(subtask, index) in existingSubtasks"
+          :key="subtask.task_id"
+          class="subtask-item"
+        >
+          <div class="subtask-preview" :class="{ completed: subtask.completed }">
+            <div class="order-btns">
               <button
-                class="btn btn-sm btn-primary"
-                :disabled="!canAddSubtask"
-                @click="handleAddSubtask"
+                class="order-btn"
+                :disabled="index === 0"
+                aria-label="Nach oben"
+                @click="move(subtask.task_id, -1)"
               >
-                + Hinzufügen
+                <i class="bi bi-chevron-up"></i>
+              </button>
+              <button
+                class="order-btn"
+                :disabled="index === existingSubtasks.length - 1"
+                aria-label="Nach unten"
+                @click="move(subtask.task_id, 1)"
+              >
+                <i class="bi bi-chevron-down"></i>
+              </button>
+            </div>
+            <button class="subtask-edit-trigger" @click="startEdit(subtask)">
+              <span class="subtask-title">{{ subtask.title }}</span>
+              <span class="subtask-effort">{{ subtask.effort ?? 'unbewertet' }}</span>
+              <i class="bi bi-pencil subtask-edit-icon"></i>
+            </button>
+
+            <!-- Points Mode Selector für existierende Subtasks (nur wenn nicht Daily).
+               Dieselben Modi wie beim Anlegen: unter Projekten kein deduct —
+               die DB weist das seit 20261102120000 ab (trg_guard_task_type). -->
+            <div v-if="!isDailyTask" class="subtask-mode-selector">
+              <button
+                v-for="mode in availableModes"
+                :key="mode"
+                class="mode-btn"
+                :class="{ active: subtask.subtask_points_mode === mode }"
+                @click="handlePointsModeChange(subtask.task_id, mode)"
+                :title="modeDescriptions[mode].title"
+              >
+                {{ modeDescriptions[mode].title.substring(0, 1) }}
+              </button>
+            </div>
+
+            <button
+              class="delete-subtask-btn"
+              @click="handleDeleteSubtask(subtask.task_id)"
+              title="Unteraufgabe löschen"
+            >
+              <i class="bi bi-trash"></i>
+            </button>
+          </div>
+          <div v-if="editingId === subtask.task_id" class="subtask-edit-form">
+            <input
+              type="text"
+              class="form-control"
+              v-model="editTitle"
+              :maxlength="TASK_TITLE_MAX_LENGTH"
+              aria-label="Name der Unteraufgabe"
+            />
+            <PointPicker v-model="editEffort" kind="standard" />
+            <div class="subtask-edit-actions">
+              <button class="btn btn-sm btn-secondary" @click="editingId = null">Abbrechen</button>
+              <button class="btn btn-sm btn-primary" :disabled="!canSaveEdit" @click="saveEdit">
+                Speichern
               </button>
             </div>
           </div>
-
-          <!-- SECTION 2: Existing Subtasks -->
-          <div v-if="existingSubtasks.length > 0" class="section">
-            <h4 class="section-title">Bestehende Unteraufgaben ({{ existingSubtasks.length }})</h4>
-            <div class="subtasks-list">
-              <div
-                v-for="(subtask, index) in existingSubtasks"
-                :key="subtask.task_id"
-                class="subtask-item"
-              >
-                <div class="subtask-preview" :class="{ completed: subtask.completed }">
-                  <div class="order-btns">
-                    <button
-                      class="order-btn"
-                      :disabled="index === 0"
-                      aria-label="Nach oben"
-                      @click="move(subtask.task_id, -1)"
-                    >
-                      <i class="bi bi-chevron-up"></i>
-                    </button>
-                    <button
-                      class="order-btn"
-                      :disabled="index === existingSubtasks.length - 1"
-                      aria-label="Nach unten"
-                      @click="move(subtask.task_id, 1)"
-                    >
-                      <i class="bi bi-chevron-down"></i>
-                    </button>
-                  </div>
-                  <button class="subtask-edit-trigger" @click="startEdit(subtask)">
-                    <span class="subtask-title">{{ subtask.title }}</span>
-                    <span class="subtask-effort">{{ subtask.effort ?? 'unbewertet' }}</span>
-                    <i class="bi bi-pencil subtask-edit-icon"></i>
-                  </button>
-
-                  <!-- Points Mode Selector für existierende Subtasks (nur wenn nicht Daily).
-                     Dieselben Modi wie beim Anlegen: unter Projekten kein deduct —
-                     die DB weist das seit 20261102120000 ab (trg_guard_task_type). -->
-                  <div v-if="!isDailyTask" class="subtask-mode-selector">
-                    <button
-                      v-for="mode in availableModes"
-                      :key="mode"
-                      class="mode-btn"
-                      :class="{ active: subtask.subtask_points_mode === mode }"
-                      @click="handlePointsModeChange(subtask.task_id, mode)"
-                      :title="modeDescriptions[mode].title"
-                    >
-                      {{ modeDescriptions[mode].title.substring(0, 1) }}
-                    </button>
-                  </div>
-
-                  <button
-                    class="delete-subtask-btn"
-                    @click="handleDeleteSubtask(subtask.task_id)"
-                    title="Unteraufgabe löschen"
-                  >
-                    <i class="bi bi-trash"></i>
-                  </button>
-                </div>
-                <div v-if="editingId === subtask.task_id" class="subtask-edit-form">
-                  <input
-                    type="text"
-                    class="form-control"
-                    v-model="editTitle"
-                    :maxlength="TASK_TITLE_MAX_LENGTH"
-                    aria-label="Name der Unteraufgabe"
-                  />
-                  <PointPicker v-model="editEffort" kind="standard" />
-                  <div class="subtask-edit-actions">
-                    <button class="btn btn-sm btn-secondary" @click="editingId = null">
-                      Abbrechen
-                    </button>
-                    <button
-                      class="btn btn-sm btn-primary"
-                      :disabled="!canSaveEdit"
-                      @click="saveEdit"
-                    >
-                      Speichern
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="handleClose">Schließen</button>
         </div>
       </div>
     </div>
-  </Teleport>
+
+    <template #footer>
+      <button class="btn btn-secondary" @click="handleClose">Schließen</button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

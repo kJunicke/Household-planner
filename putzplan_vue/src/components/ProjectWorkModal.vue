@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { COMPLETION_NOTE_MAX_LENGTH } from '@/lib/limits'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   projectTitle: string
@@ -42,61 +43,46 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Am Projekt arbeiten</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
+  <ModalShell title="Am Projekt arbeiten" title-tag="h3" variant="backdrop" @close="handleClose">
+    <p class="project-name">{{ projectTitle }}</p>
 
-        <div class="modal-body">
-          <p class="project-name">{{ projectTitle }}</p>
-
-          <div class="effort-selection">
-            <label class="selection-label">Wie viele Punkte war es? *</label>
-            <!-- `standard`: Projekt-Arbeit zählt mindestens 1 Punkt, wie vorher. -->
-            <PointPicker
-              v-model="selectedEffort"
-              kind="standard"
-              :default-points="standardPoints"
-              :disabled="isLoading"
-            />
-            <p v-if="standardPoints === null" class="rating-hint">
-              Noch unbewertet. Der Wert gilt ab jetzt als Vorauswahl für dieses Projekt.
-            </p>
-          </div>
-
-          <div class="note-input">
-            <label for="note" class="form-label"> Was hast du gemacht? * </label>
-            <textarea
-              id="note"
-              v-model="note"
-              :maxlength="COMPLETION_NOTE_MAX_LENGTH"
-              class="form-control"
-              rows="4"
-              placeholder="z.B. Wände gestrichen, Möbel aufgebaut, Recherche zu neuen Features..."
-              required
-            ></textarea>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
-            Abbrechen
-          </button>
-          <button
-            class="btn btn-primary"
-            :disabled="!canConfirm || isLoading"
-            @click="handleConfirm"
-          >
-            <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
-            {{ isLoading ? 'Speichert...' : 'Bestätigen' }}
-          </button>
-        </div>
-      </div>
+    <div class="effort-selection">
+      <label class="selection-label">Wie viele Punkte war es? *</label>
+      <!-- `standard`: Projekt-Arbeit zählt mindestens 1 Punkt, wie vorher. -->
+      <PointPicker
+        v-model="selectedEffort"
+        kind="standard"
+        :default-points="standardPoints"
+        :disabled="isLoading"
+      />
+      <p v-if="standardPoints === null" class="rating-hint">
+        Noch unbewertet. Der Wert gilt ab jetzt als Vorauswahl für dieses Projekt.
+      </p>
     </div>
-  </Teleport>
+
+    <div class="note-input">
+      <label for="note" class="form-label"> Was hast du gemacht? * </label>
+      <textarea
+        id="note"
+        v-model="note"
+        :maxlength="COMPLETION_NOTE_MAX_LENGTH"
+        class="form-control"
+        rows="4"
+        placeholder="z.B. Wände gestrichen, Möbel aufgebaut, Recherche zu neuen Features..."
+        required
+      ></textarea>
+    </div>
+
+    <template #footer>
+      <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
+        Abbrechen
+      </button>
+      <button class="btn btn-primary" :disabled="!canConfirm || isLoading" @click="handleConfirm">
+        <span v-if="isLoading" class="spinner-border spinner-border-sm me-1"></span>
+        {{ isLoading ? 'Speichert...' : 'Bestätigen' }}
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>

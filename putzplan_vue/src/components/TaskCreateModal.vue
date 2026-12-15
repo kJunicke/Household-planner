@@ -4,6 +4,7 @@ import { TASK_TITLE_MAX_LENGTH } from '@/lib/limits'
 import { findDuplicateTask } from '@/lib/taskDuplicates'
 import { useTaskStore } from '@/stores/taskStore'
 import PointPicker from './PointPicker.vue'
+import ModalShell from './ModalShell.vue'
 
 interface Props {
   initialTitle?: string
@@ -77,88 +78,73 @@ const handleClose = () => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop" @click="handleClose">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3 class="modal-title">Neue Aufgabe erstellen</h3>
-          <button class="btn-close" @click="handleClose" aria-label="Schließen"></button>
-        </div>
-
-        <div class="modal-body">
-          <form @submit.prevent="handleConfirm">
-            <div class="mb-3">
-              <label class="form-label">Task Titel</label>
-              <input
-                type="text"
-                v-model="formData.title"
-                :maxlength="TASK_TITLE_MAX_LENGTH"
-                placeholder="z.B. Küche putzen"
-                class="form-control"
-                :class="{ 'is-invalid': duplicate }"
-                :disabled="isLoading"
-              />
-              <div v-if="duplicate" class="invalid-feedback">
-                „{{ duplicate.title }}" gibt es schon — über die Suche erledigen oder wieder dreckig
-                machen.
-              </div>
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label">Punkte</label>
-              <PointPicker v-model="formData.effort" kind="standard" :disabled="isLoading" />
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label">Task-Typ</label>
-              <select v-model="formData.task_type" class="form-select" :disabled="isLoading">
-                <option value="daily">Täglich / Allgemein (immer sichtbar)</option>
-                <option value="recurring">Wiederkehrend (zeitbasiert)</option>
-                <option value="one-time">Einmalig</option>
-                <option value="project">Projekt (langfristig)</option>
-              </select>
-            </div>
-
-            <div class="mb-3" v-if="formData.task_type === 'recurring'">
-              <label class="form-label">Tage bis zum nächsten Putzen</label>
-              <input
-                type="number"
-                v-model.number="formData.recurrence_days"
-                placeholder="3"
-                class="form-control"
-                :disabled="isLoading"
-              />
-            </div>
-
-            <div v-if="formData.task_type === 'project'" class="project-info">
-              <i class="bi bi-info-circle"></i>
-              <span>
-                Projekte sind langfristige Aufgaben ohne Wiederholung. Es wird automatisch ein "Am
-                Projekt arbeiten" Subtask erstellt.
-              </span>
-            </div>
-          </form>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
-            Abbrechen
-          </button>
-          <button
-            class="btn btn-primary"
-            :disabled="!canConfirm || isLoading"
-            @click="handleConfirm"
-          >
-            <span v-if="!isLoading">Aufgabe erstellen</span>
-            <span v-else>
-              <span class="spinner-border spinner-border-sm me-2"></span>
-              Erstellt...
-            </span>
-          </button>
+  <ModalShell title="Neue Aufgabe erstellen" title-tag="h3" variant="backdrop" @close="handleClose">
+    <form @submit.prevent="handleConfirm">
+      <div class="mb-3">
+        <label class="form-label">Task Titel</label>
+        <input
+          type="text"
+          v-model="formData.title"
+          :maxlength="TASK_TITLE_MAX_LENGTH"
+          placeholder="z.B. Küche putzen"
+          class="form-control"
+          :class="{ 'is-invalid': duplicate }"
+          :disabled="isLoading"
+        />
+        <div v-if="duplicate" class="invalid-feedback">
+          „{{ duplicate.title }}" gibt es schon — über die Suche erledigen oder wieder dreckig
+          machen.
         </div>
       </div>
-    </div>
-  </Teleport>
+
+      <div class="mb-3">
+        <label class="form-label">Punkte</label>
+        <PointPicker v-model="formData.effort" kind="standard" :disabled="isLoading" />
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label">Task-Typ</label>
+        <select v-model="formData.task_type" class="form-select" :disabled="isLoading">
+          <option value="daily">Täglich / Allgemein (immer sichtbar)</option>
+          <option value="recurring">Wiederkehrend (zeitbasiert)</option>
+          <option value="one-time">Einmalig</option>
+          <option value="project">Projekt (langfristig)</option>
+        </select>
+      </div>
+
+      <div class="mb-3" v-if="formData.task_type === 'recurring'">
+        <label class="form-label">Tage bis zum nächsten Putzen</label>
+        <input
+          type="number"
+          v-model.number="formData.recurrence_days"
+          placeholder="3"
+          class="form-control"
+          :disabled="isLoading"
+        />
+      </div>
+
+      <div v-if="formData.task_type === 'project'" class="project-info">
+        <i class="bi bi-info-circle"></i>
+        <span>
+          Projekte sind langfristige Aufgaben ohne Wiederholung. Es wird automatisch ein "Am Projekt
+          arbeiten" Subtask erstellt.
+        </span>
+      </div>
+    </form>
+
+    <template #footer>
+      <button class="btn btn-secondary" :disabled="isLoading" @click="handleClose">
+        Abbrechen
+      </button>
+      <button class="btn btn-primary" :disabled="!canConfirm || isLoading" @click="handleConfirm">
+        <span v-if="!isLoading">Aufgabe erstellen</span>
+        <span v-else>
+          <span class="spinner-border spinner-border-sm me-2"></span>
+          Erstellt...
+        </span>
+      </button>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
