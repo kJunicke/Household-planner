@@ -891,6 +891,9 @@ Thema **keine gepflegte Apple-Dokumentation** gibt.
     *Nachtrag:* `will-change` ist inzwischen von `.zettel` entfernt, weil der
     gedreht gerasterte Zettel auf Bildschirmen mit 1 Gerätepixel je CSS-Pixel
     unscharf war. Das Abreißen auf echtem iPhone ist damit ohne den Layer zu prüfen.
+    *Nachtrag 2:* ab 2 Gerätepixeln je CSS-Pixel, also auf jedem Telefon, ist der
+    Hinweis wieder da: ohne ihn ruckelte das Umpacken der Wand. Das Abreißen läuft
+    dort also wieder mit dem Layer.
 19. **`@contextmenu.prevent` behalten.** Für die Notwendigkeit gibt es keine
     Primärquelle → **DOKUMENTATION SCHWEIGT**; die Maßnahme ist folgenlos, wenn
     sie überflüssig ist, und der Zettel ist ein Knopf ohne Kontextmenü-Aufgabe.

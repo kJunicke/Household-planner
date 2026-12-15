@@ -1238,10 +1238,11 @@ const handlePostponeConfirm = async (targetDate: string) => {
   padding: 5px 7px 0 7px;
   min-height: 44px;
   text-align: left;
-  /* Kein `will-change: transform`: damit rastert der Browser den Zettel einmal
-     und dreht dann das Bild — auf Bildschirmen mit 1 Gerätepixel je CSS-Pixel
-     (Laptop, Desktop) werden Schrift und Kanten dadurch sichtbar unscharf.
-     Für Ziehen und Abreißen legt der Browser die Ebene von selbst an. */
+  /* Kein `will-change: transform` an dieser Stelle, nur auf dichten Bildschirmen
+     (→ Media Query unter dieser Regel): damit rastert der Browser den Zettel
+     einmal und dreht dann das Bild — auf Bildschirmen mit 1 Gerätepixel je
+     CSS-Pixel (Laptop, Desktop) werden Schrift und Kanten dadurch sichtbar
+     unscharf. */
   /* Ohne das ist der Long-Press auf einem Zettel nicht bedienbar:
      ein langes Drücken auf Text startet auf dem Telefon die native
      Textauswahl samt Lupe und Kontextleiste. Der Browser nimmt dabei die Geste
@@ -1252,6 +1253,16 @@ const handlePostponeConfirm = async (targetDate: string) => {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* Auf dem Telefon (ab 2 Gerätepixeln je CSS-Pixel) fällt die Unschärfe nicht
+   auf, das Neurastern dagegen schon: ohne den Hinweis zeichnet der Browser jeden
+   fliegenden Zettel bei jeder Größenänderung neu, und das Umpacken der Wand
+   ruckelt (gemessen: gut das Doppelte an Rasteraufgaben je Umpacken). */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  .zettel {
+    will-change: transform;
+  }
 }
 
 .title {
